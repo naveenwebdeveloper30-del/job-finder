@@ -1,0 +1,250 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Save, Plus, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiRequest } from '../lib/api';
+import { Button, Card, Input, Textarea, Badge } from '../components/ui/primitives';
+
+interface CandidateForm {
+  full_name: string;
+  email: string;
+  phone: string;
+  current_location: string;
+  headline: string;
+  summary: string;
+  graduation_year: string;
+  cgpa: string;
+  percentage: string;
+  github_url: string;
+  linkedin_url: string;
+  portfolio_url: string;
+  expected_salary_min: string;
+  notice_period_days: string;
+  work_authorization: string;
+  years_of_experience: string;
+  active_backlogs: string;
+  willing_to_relocate: boolean;
+  internship_available: boolean;
+  preferred_locations_csv: string;
+  preferred_roles_csv: string;
+}
+
+interface SkillRow { id: string; name: string; category: string }
+interface ScreeningRow { id: string; question_pattern: string; answer: string }
+
+export function ProfilePage() {
+  const [form, setForm] = useState<CandidateForm>({
+    full_name: '', email: '', phone: '', current_location: '', headline: '', summary: '',
+    graduation_year: '', cgpa: '', percentage: '', github_url: '', linkedin_url: '', portfolio_url: '',
+    expected_salary_min: '', notice_period_days: '', work_authorization: '', years_of_experience: '0',
+    active_backlogs: '0', willing_to_relocate: false, internship_available: false,
+    preferred_locations_csv: '', preferred_roles_csv: '',
+  });
+  const [skills, setSkills] = useState<SkillRow[]>([]);
+  const [screening, setScreening] = useState<ScreeningRow[]>([]);
+  const [newSkill, setNewSkill] = useState('');
+  const [newQ, setNewQ] = useState('');
+  const [newA, setNewA] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    const data = await apiRequest<{
+      candidate: Record<string, unknown> | null;
+      skills: SkillRow[];
+      screeningAnswers: ScreeningRow[];
+    }>('/api/profile');
+    const c = data.candidate;
+    if (c) {
+      setForm({
+        full_name: String(c.full_name || ''),
+        email: String(c.email || ''),
+        phone: String(c.phone || ''),
+        current_location: String(c.current_location || ''),
+        headline: String(c.headline || ''),
+        summary: String(c.summary || ''),
+        graduation_year: c.graduation_year ? String(c.graduation_year) : '',
+        cgpa: c.cgpa ? String(c.cgpa) : '',
+        percentage: c.percentage ? String(c.percentage) : '',
+        github_url: String(c.github_url || ''),
+        linkedin_url: String(c.linkedin_url || ''),
+        portfolio_url: String(c.portfolio_url || ''),
+        expected_salary_min: c.expected_salary_min ? String(c.expected_salary_min) : '',
+        notice_period_days: c.notice_period_days != null ? String(c.notice_period_days) : '',
+        work_authorization: String(c.work_authorization || ''),
+        years_of_experience: String(c.years_of_experience ?? 0),
+        active_backlogs: String(c.active_backlogs ?? 0),
+        willing_to_relocate: Boolean(c.willing_to_relocate),
+        internship_available: Boolean(c.internship_available),
+        preferred_locations_csv: Array.isArray(c.preferred_locations) ? c.preferred_locations.join(', ') : '',
+        preferred_roles_csv: Array.isArray(c.preferred_roles) ? c.preferred_roles.join(', ') : '',
+      });
+    }
+    setSkills(data.skills || []);
+    setScreening(data.screeningAnswers || []);
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiRequest('/api/profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          full_name: form.full_name,
+          email: form.email,
+          phone: form.phone || null,
+          current_location: form.current_location || null,
+          headline: form.headline || null,
+          summary: form.summary || null,
+          graduation_year: form.graduation_year ? Number(form.graduation_year) : null,
+          cgpa: form.cgpa ? Number(form.cgpa) : null,
+          percentage: form.percentage ? Number(form.percentage) : null,
+          github_url: form.github_url || null,
+          linkedin_url: form.linkedin_url || null,
+          portfolio_url: form.portfolio_url || null,
+          expected_salary_min: form.expected_salary_min ? Number(form.expected_salary_min) : null,
+          notice_period_days: form.notice_period_days !== '' ? Number(form.notice_period_days) : null,
+          work_authorization: form.work_authorization || null,
+          years_of_experience: Number(form.years_of_experience) || 0,
+          active_backlogs: Number(form.active_backlogs) || 0,
+          willing_to_relocate: form.willing_to_relocate,
+          internship_available: form.internship_available,
+          preferred_locations: form.preferred_locations_csv.split(',').map((s) => s.trim()).filter(Boolean),
+          preferred_roles: form.preferred_roles_csv.split(',').map((s) => s.trim()).filter(Boolean),
+        }),
+      });
+      toast.success('Candidate profile saved!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addSkill = async () => {
+    if (!newSkill.trim()) return;
+    await apiRequest('/api/profile/skills', { method: 'POST', body: JSON.stringify({ name: newSkill.trim() }) });
+    setNewSkill('');
+    await load();
+  };
+
+  const removeSkill = async (id: string) => {
+    await apiRequest(`/api/profile/skills/${id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  const addScreening = async () => {
+    if (!newQ.trim() || !newA.trim()) return;
+    await apiRequest('/api/profile/screening-answers', {
+      method: 'POST',
+      body: JSON.stringify({ question_pattern: newQ.trim(), answer: newA.trim(), confirmed_by_user: true }),
+    });
+    setNewQ('');
+    setNewA('');
+    await load();
+  };
+
+  const field = (label: string, key: keyof CandidateForm, type = 'text', placeholder = '') => (
+    <div>
+      <label className="mb-1 block text-xs font-medium text-muted-foreground">{label}</label>
+      <Input
+        type={type}
+        value={String(form[key])}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+        placeholder={placeholder}
+      />
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Smart Candidate Profile</h1>
+        <p className="text-sm text-muted-foreground">Enter verified details once and reuse across applications. JobPilot AI never invents missing fields.</p>
+      </div>
+
+      <form onSubmit={handleSave}>
+        <Card className="p-6 space-y-5">
+          <div className="grid gap-4 md:grid-cols-3">
+            {field('Full Name', 'full_name', 'text', 'Jane Doe')}
+            {field('Email', 'email', 'email', 'jane@example.com')}
+            {field('Mobile Number', 'phone', 'tel', '+91 9876543210')}
+            {field('Current Location', 'current_location', 'text', 'Bengaluru, India')}
+            {field('Preferred Locations (comma-sep)', 'preferred_locations_csv', 'text', 'Bengaluru, Hyderabad, Remote')}
+            {field('Preferred Roles (comma-sep)', 'preferred_roles_csv', 'text', 'Software Engineer, Frontend')}
+            {field('Graduation Year', 'graduation_year', 'number', '2026')}
+            {field('CGPA (0–10)', 'cgpa', 'number', '8.5')}
+            {field('Percentage (0–100)', 'percentage', 'number', '85')}
+            {field('Years of Experience', 'years_of_experience', 'number', '0')}
+            {field('Active Backlogs', 'active_backlogs', 'number', '0')}
+            {field('Notice Period (days)', 'notice_period_days', 'number', '0')}
+            {field('GitHub URL', 'github_url', 'url', 'https://github.com/username')}
+            {field('LinkedIn URL', 'linkedin_url', 'url', 'https://linkedin.com/in/username')}
+            {field('Portfolio URL', 'portfolio_url', 'url', 'https://yoursite.dev')}
+            {field('Expected Min Salary', 'expected_salary_min', 'number', '60000')}
+            {field('Work Authorization', 'work_authorization', 'text', 'Authorized to work')}
+            {field('Headline', 'headline', 'text', 'Full-Stack Developer')}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Professional Summary</label>
+            <Textarea value={form.summary} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} placeholder="Brief factual summary..." />
+          </div>
+
+          <div className="flex flex-wrap gap-6 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={form.willing_to_relocate} onChange={(e) => setForm((f) => ({ ...f, willing_to_relocate: e.target.checked }))} />
+              Willing to relocate
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={form.internship_available} onChange={(e) => setForm((f) => ({ ...f, internship_available: e.target.checked }))} />
+              Available for internships
+            </label>
+          </div>
+
+          <Button type="submit" disabled={saving}><Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Candidate Profile'}</Button>
+        </Card>
+      </form>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5">
+          <h2 className="mb-3 text-sm font-semibold">Verified Skills</h2>
+          <div className="mb-3 flex gap-2">
+            <Input value={newSkill} onChange={(e) => setNewSkill(e.target.value)} placeholder="Add skill (e.g. TypeScript)" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addSkill())} />
+            <Button type="button" onClick={addSkill}><Plus className="h-4 w-4" /></Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {skills.map((s) => (
+              <Badge key={s.id} variant="secondary" className="pr-1.5">
+                {s.name}
+                <button type="button" onClick={() => removeSkill(s.id)} className="ml-1 hover:text-rose-500"><X className="h-3 w-3" /></button>
+              </Badge>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="mb-3 text-sm font-semibold">Confirmed Screening Question Answers</h2>
+          <div className="mb-3 space-y-2">
+            <Input value={newQ} onChange={(e) => setNewQ(e.target.value)} placeholder="Field/question keyword (e.g. sponsorship)" />
+            <div className="flex gap-2">
+              <Input value={newA} onChange={(e) => setNewA(e.target.value)} placeholder="Your confirmed answer" />
+              <Button type="button" onClick={addScreening}><Plus className="h-4 w-4" /></Button>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {screening.map((sa) => (
+              <div key={sa.id} className="rounded-lg border border-border bg-secondary/30 p-2.5 text-xs">
+                <p className="font-semibold">{sa.question_pattern}</p>
+                <p className="text-muted-foreground">{sa.answer}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

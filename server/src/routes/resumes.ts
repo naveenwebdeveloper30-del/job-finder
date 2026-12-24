@@ -1,0 +1,189 @@
+import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { v4 as uuidv4 } from 'uuid';
+import multer from 'multer';
+import { z } from 'zod';
+import { dbStore } from '../db/store.js';
+import { requireAuth } from '../middleware/auth.js';
+import {
+  analyzeResumeText,
+  extractTextFromResumeBuffer,
+  generateTailoredResumeAndCoverLetter,
+} from '../services/resumeParser.js';
+import type { CandidateProfile, JobRecord, ResumeRecord, SkillItem } from '../types.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const UPLOADS_ROOT = path.resolve(__dirname, '../../uploads');
+
+export const resumesRouter = Router();
+resumesRouter.use(requireAuth);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 }, // 8 MB max
+  fileFilter(_req, file, cb) {
+    const ok =
+      file.mimetype === 'application/pdf' ||
+      file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      file.mimetype === 'text/plain' ||
+      /\.(pdf|docx|txt)$/i.test(file.originalname);
+    if (!ok) cb(new Error('Only PDF, DOCX, or TXT resume files are allowed.'));
+    else cb(null, true);
+  },
+});
+
+resumesRouter.get('/', async (req, res, next) => {
+  try {
+    const [resumes, versions] = await Promise.all([
+      dbStore.list('resumes', { user_id: req.user!.id }, { column: 'created_at', ascending: false }),
+      dbStore.list('resume_versions', { user_id: req.user!.id }, { column: 'created_at', ascending: false }),
+    ]);
+    res.json({ resumes, versions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'Please attach a PDF or DOCX file in the "resume" field.' });
+      return;
+    }
+
+    const rawText = await extractTextFromResumeBuffer(req.file.buffer, req.file.mimetype, req.file.originalname);
+    const analysis = analyzeResumeText(rawText);
+
+    // Persist file safely per user so Playwright can attach it to <input type="file">
+    const safeUserDir = req.user!.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    const ext = (path.extname(req.file.originalname) || '.pdf').toLowerCase().replace(/[^.a-z0-9]/g, '');
+    const userUploadDir = path.join(UPLOADS_ROOT, safeUserDir);
+    fs.mkdirSync(userUploadDir, { recursive: true });
+    const storedFileName = `${uuidv4()}${ext}`;
+    const storagePath = path.join(userUploadDir, storedFileName);
+    fs.writeFileSync(storagePath, req.file.buffer);
+
+    const existing = await dbStore.list('resumes', { user_id: req.user!.id });
+    const record = await dbStore.insert<ResumeRecord & Record<string, unknown>>('resumes', {
+      user_id: req.user!.id,
+      file_name: req.file.originalname,
+      mime_type: req.file.mimetype,
+      file_size_bytes: req.file.size,
+      storage_path: storagePath,
+      raw_text: rawText.slice(0, 40000),
+      parsed_data: {
+        extractedEmail: analysis.extractedEmail,
+        extractedPhone: analysis.extractedPhone,
+        extractedLinkedin: analysis.extractedLinkedin,
+        extractedGithub: analysis.extractedGithub,
+        extractedPortfolio: analysis.extractedPortfolio,
+        technicalSkills: analysis.technicalSkills,
+        softSkills: analysis.softSkills,
+        educationMentions: analysis.educationMentions,
+        experienceMentions: analysis.experienceMentions,
+        projectMentions: analysis.projectMentions,
+      },
+      ats_score: analysis.atsScore,
+      ats_feedback: analysis.atsFeedback,
+      is_primary: existing.length === 0,
+    });
+
+    // Auto-import newly discovered technical skills if user opts in
+    if (req.body?.importSkills !== 'false') {
+      for (const name of analysis.technicalSkills.slice(0, 20)) {
+        await dbStore.upsert('skills', {
+          user_id: req.user!.id,
+          name,
+          category: 'technical',
+          proficiency: 'intermediate',
+          years: null,
+        }, ['user_id', 'name']);
+      }
+      for (const name of analysis.softSkills.slice(0, 8)) {
+        await dbStore.upsert('skills', {
+          user_id: req.user!.id,
+          name,
+          category: 'soft',
+          proficiency: 'intermediate',
+          years: null,
+        }, ['user_id', 'name']);
+      }
+    }
+
+    await dbStore.logAudit(req.user!.id, 'resume_uploaded', 'resumes', record.id, { fileName: req.file.originalname, atsScore: analysis.atsScore });
+    res.status(201).json({ resume: record, analysis });
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumesRouter.post('/:id/tailor', async (req, res, next) => {
+  try {
+    const parsed = z.object({ jobId: z.string().min(1) }).parse(req.body);
+    const resume = await dbStore.findOne<ResumeRecord & Record<string, unknown>>('resumes', { id: req.params.id, user_id: req.user!.id });
+    if (!resume) {
+      res.status(404).json({ error: 'Resume not found.' });
+      return;
+    }
+    const job = await dbStore.findOne<JobRecord & Record<string, unknown>>('jobs', { id: parsed.jobId });
+    if (!job) {
+      res.status(404).json({ error: 'Job not found.' });
+      return;
+    }
+    const profile = await dbStore.findOne<CandidateProfile & Record<string, unknown>>('candidate_profiles', { user_id: req.user!.id });
+    const skills = await dbStore.list<SkillItem & Record<string, unknown>>('skills', { user_id: req.user!.id });
+
+    const tailored = await generateTailoredResumeAndCoverLetter({
+      profile,
+      skills,
+      resumeText: resume.raw_text || '',
+      job,
+    });
+
+    const version = await dbStore.insert('resume_versions', {
+      user_id: req.user!.id,
+      resume_id: resume.id,
+      job_id: job.id,
+      version_name: `${job.company_name} — ${job.title}`.slice(0, 120),
+      tailored_summary: tailored.tailoredSummary,
+      highlighted_skills: tailored.highlightedSkills,
+      missing_keywords: tailored.missingKeywords,
+      suggestions: tailored.suggestions,
+      cover_letter: tailored.coverLetter,
+      user_approved: false,
+      approved_at: null,
+    });
+
+    res.status(201).json({ version });
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumesRouter.post('/versions/:versionId/approve', async (req, res, next) => {
+  try {
+    const existing = await dbStore.findOne('resume_versions', { id: req.params.versionId, user_id: req.user!.id });
+    if (!existing) {
+      res.status(404).json({ error: 'Resume version not found.' });
+      return;
+    }
+    const updated = await dbStore.update('resume_versions', req.params.versionId, {
+      user_approved: true,
+      approved_at: new Date().toISOString(),
+    });
+    res.json({ version: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumesRouter.delete('/:id', async (req, res, next) => {
+  try {
+    await dbStore.remove('resumes', { id: req.params.id, user_id: req.user!.id });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
