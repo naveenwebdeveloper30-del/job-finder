@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
+import { isSourceSyncDue } from './jobDiscovery.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
 import { classifyJobEmail } from './emailSync.js';
@@ -179,5 +180,27 @@ describe('resumeParser & emailSync & csvEscape', () => {
     const state = signOAuthState('user-123');
     expect(verifyOAuthState(state)).toBe('user-123');
     expect(verifyOAuthState(`${state}tampered`)).toBeNull();
+  });
+});
+
+
+describe('job discovery scheduler', () => {
+  const now = Date.parse('2026-12-28T00:00:00.000Z');
+
+  it('refreshes never-synced public sources immediately', () => {
+    expect(isSourceSyncDue(null, now)).toBe(true);
+    expect(isSourceSyncDue(undefined, now)).toBe(true);
+  });
+
+  it('does not refresh a recently successful source', () => {
+    expect(isSourceSyncDue('2026-12-27T23:00:00.000Z', now)).toBe(false);
+  });
+
+  it('refreshes a source after the six-hour freshness window', () => {
+    expect(isSourceSyncDue('2026-12-27T17:59:59.000Z', now)).toBe(true);
+  });
+
+  it('treats invalid timestamps as stale', () => {
+    expect(isSourceSyncDue('not-a-date', now)).toBe(true);
   });
 });
