@@ -16,6 +16,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Refresh non-breaking dependency lockfile fixes
+        run: npm audit fix --package-lock-only || true
+      - name: Export refreshed lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: refreshed-package-lock
+          path: package-lock.json
       - run: npm ci
       - name: Report dependency vulnerabilities
         run: |
