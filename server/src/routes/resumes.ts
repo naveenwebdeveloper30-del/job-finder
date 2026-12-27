@@ -84,7 +84,6 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
       localStoragePath = path.join(userUploadDir, storedFileName);
       fs.writeFileSync(localStoragePath, req.file.buffer);
     }
-    fs.writeFileSync(storagePath, req.file.buffer);
 
     const existing = await dbStore.list('resumes', { user_id: req.user!.id });
     let record: ResumeRecord & Record<string, unknown>;
