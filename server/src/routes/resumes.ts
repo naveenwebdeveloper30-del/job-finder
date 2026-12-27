@@ -34,13 +34,17 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 }, // 8 MB max
   fileFilter(_req, file, cb) {
-    const ok =
-      file.mimetype === 'application/pdf' ||
-      file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-      file.mimetype === 'text/plain' ||
-      /\.(pdf|docx|txt)$/i.test(file.originalname);
-    if (!ok) cb(new Error('Only PDF, DOCX, or TXT resume files are allowed.'));
-    else cb(null, true);
+    const ext = path.extname(file.originalname).toLowerCase();
+    const expectedMime: Record<string, string> = {
+      '.pdf': 'application/pdf',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.txt': 'text/plain',
+    };
+    if (!expectedMime[ext] || file.mimetype !== expectedMime[ext]) {
+      cb(new Error('Resume extension and MIME type must match PDF, DOCX, or TXT.'));
+      return;
+    }
+    cb(null, true);
   },
 });
 
