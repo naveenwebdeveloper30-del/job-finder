@@ -38,6 +38,12 @@ interface LiveSessionHandle {
 
 const activeHandles = new Map<string, LiveSessionHandle>();
 
+// On managed Node hosts, keep the browser inside node_modules so it ships with the build artifact.
+// Playwright's Docker image sets its own shared browser directory; preserve that path when present.
+if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
+}
+
 let browserRuntimeStatus: { available: boolean; error: string | null } = {
   available: false,
   error: 'Browser runtime preflight has not run.',
