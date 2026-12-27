@@ -20,6 +20,9 @@ export function getAIStatus(): AIStatus {
   if (config.ai.provider === 'openai' && config.ai.openaiApiKey) {
     return { provider: 'openai', model: config.ai.openaiModel, configured: true };
   }
+  if (config.ai.provider === 'openrouter' && config.ai.openrouterApiKey) {
+    return { provider: 'openrouter', model: config.ai.openrouterModel, configured: true };
+  }
   if (config.ai.provider === 'ollama') {
     return { provider: 'ollama', model: config.ai.ollamaModel, configured: true };
   }
@@ -77,6 +80,32 @@ export async function generateAIText(opts: AIRequestOptions): Promise<string | n
       });
       if (!res.ok) return null;
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      return data.choices?.[0]?.message?.content?.trim() || null;
+    }
+
+
+    if (status.provider === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.ai.openrouterApiKey}`,
+          'HTTP-Referer': config.clientUrl,
+          'X-Title': 'JobPilot AI',
+        },
+        body: JSON.stringify({
+          model: status.model,
+          temperature: opts.temperature ?? 0.3,
+          max_tokens: opts.maxTokens ?? 1200,
+          messages: [
+            { role: 'system', content: opts.systemPrompt },
+            { role: 'user', content: opts.userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) return null;
+      const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
       return data.choices?.[0]?.message?.content?.trim() || null;
     }
 
