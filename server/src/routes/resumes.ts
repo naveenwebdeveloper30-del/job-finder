@@ -13,6 +13,8 @@ import {
   generateTailoredResumeAndCoverLetter,
 } from '../services/resumeParser.js';
 import type { CandidateProfile, JobRecord, ResumeRecord, SkillItem } from '../types.js';
+import { getSupabaseAdmin } from '../db/supabase.js';
+import { config } from '../config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOADS_ROOT = path.resolve(__dirname, '../../uploads');
@@ -54,24 +56,45 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
     }
 
     const rawText = await extractTextFromResumeBuffer(req.file.buffer, req.file.mimetype, req.file.originalname);
+    if (!rawText.trim()) {
+      res.status(422).json({ error: 'No readable text found. Please upload a text-based PDF or DOCX (not a scanned image).'});
+      return;
+    }
     const analysis = analyzeResumeText(rawText);
 
-    // Persist file safely per user so Playwright can attach it to <input type="file">
+    // Private cloud storage in production; local disk is development-only.
     const safeUserDir = req.user!.id.replace(/[^a-zA-Z0-9_-]/g, '');
     const ext = (path.extname(req.file.originalname) || '.pdf').toLowerCase().replace(/[^.a-z0-9]/g, '');
-    const userUploadDir = path.join(UPLOADS_ROOT, safeUserDir);
-    fs.mkdirSync(userUploadDir, { recursive: true });
     const storedFileName = `${uuidv4()}${ext}`;
-    const storagePath = path.join(userUploadDir, storedFileName);
+    const storagePath = `${safeUserDir}/${storedFileName}`;
+    const storage = getSupabaseAdmin();
+    let localStoragePath: string | null = null;
+    if (storage) {
+      const { error } = await storage.storage.from('resumes').upload(storagePath, req.file.buffer, {
+        contentType: req.file.mimetype,
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (error) throw new Error(`Resume storage upload failed: ${error.message}`);
+    } else if (config.nodeEnv === 'production') {
+      throw new Error('Private resume storage is not configured. Upload is unavailable until Supabase Storage is configured.');
+    } else {
+      const userUploadDir = path.join(UPLOADS_ROOT, safeUserDir);
+      fs.mkdirSync(userUploadDir, { recursive: true });
+      localStoragePath = path.join(userUploadDir, storedFileName);
+      fs.writeFileSync(localStoragePath, req.file.buffer);
+    }
     fs.writeFileSync(storagePath, req.file.buffer);
 
     const existing = await dbStore.list('resumes', { user_id: req.user!.id });
-    const record = await dbStore.insert<ResumeRecord & Record<string, unknown>>('resumes', {
+    let record: ResumeRecord & Record<string, unknown>;
+    try {
+      record = await dbStore.insert<ResumeRecord & Record<string, unknown>>('resumes', {
       user_id: req.user!.id,
       file_name: req.file.originalname,
       mime_type: req.file.mimetype,
       file_size_bytes: req.file.size,
-      storage_path: storagePath,
+      storage_path: localStoragePath || storagePath,
       raw_text: rawText.slice(0, 40000),
       parsed_data: {
         extractedEmail: analysis.extractedEmail,
@@ -88,7 +111,12 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
       ats_score: analysis.atsScore,
       ats_feedback: analysis.atsFeedback,
       is_primary: existing.length === 0,
-    });
+      });
+    } catch (insertError) {
+      if (storage) await storage.storage.from('resumes').remove([storagePath]);
+      if (localStoragePath && fs.existsSync(localStoragePath)) fs.unlinkSync(localStoragePath);
+      throw insertError;
+    }
 
     // Auto-import newly discovered technical skills if user opts in
     if (req.body?.importSkills === 'true') {
@@ -187,6 +215,9 @@ resumesRouter.delete('/:id', async (req, res, next) => {
       return;
     }
     const storage = getSupabaseAdmin();
+    if (resume.storage_path && !path.isAbsolute(resume.storage_path) && !storage) {
+      throw new Error('Private resume storage is unavailable; the resume record was not deleted.');
+    }
     if (storage && resume.storage_path && !path.isAbsolute(resume.storage_path)) {
       const { error } = await storage.storage.from('resumes').remove([resume.storage_path]);
       if (error) throw new Error(`Resume storage delete failed: ${error.message}`);
