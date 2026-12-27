@@ -683,8 +683,13 @@ export async function startApplicationAgent(input: {
         ended_at: new Date().toISOString(),
       });
     } finally {
-      if (temporaryResumePath && fs.existsSync(temporaryResumePath)) fs.unlinkSync(temporaryResumePath);
-      await closeHandle(handle);
+      try {
+        if (temporaryResumePath) fs.rmSync(temporaryResumePath, { force: true });
+      } catch {
+        // Temporary-file cleanup must never prevent browser/session shutdown.
+      } finally {
+        await closeHandle(handle);
+      }
     }
   })();
 
