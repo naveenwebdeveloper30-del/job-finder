@@ -147,6 +147,51 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
   }
 });
 
+resumesRouter.post('/:id/import-skills', async (req, res, next) => {
+  try {
+    const resume = await dbStore.findOne<ResumeRecord & Record<string, unknown>>('resumes', {
+      id: req.params.id,
+      user_id: req.user!.id,
+    });
+    if (!resume) {
+      res.status(404).json({ error: 'Resume not found.' });
+      return;
+    }
+    const parsed = (resume.parsed_data || {}) as { technicalSkills?: unknown; softSkills?: unknown };
+    const technicalSkills = Array.isArray(parsed.technicalSkills)
+      ? parsed.technicalSkills.filter((value): value is string => typeof value === 'string').slice(0, 20)
+      : [];
+    const softSkills = Array.isArray(parsed.softSkills)
+      ? parsed.softSkills.filter((value): value is string => typeof value === 'string').slice(0, 8)
+      : [];
+    for (const name of technicalSkills) {
+      await dbStore.upsert('skills', {
+        user_id: req.user!.id,
+        name,
+        category: 'technical',
+        proficiency: 'intermediate',
+        years: null,
+      }, ['user_id', 'name']);
+    }
+    for (const name of softSkills) {
+      await dbStore.upsert('skills', {
+        user_id: req.user!.id,
+        name,
+        category: 'soft',
+        proficiency: 'intermediate',
+        years: null,
+      }, ['user_id', 'name']);
+    }
+    await dbStore.logAudit(req.user!.id, 'resume_skills_imported', 'resumes', resume.id, {
+      technicalCount: technicalSkills.length,
+      softCount: softSkills.length,
+    });
+    res.json({ imported: technicalSkills.length + softSkills.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
 resumesRouter.post('/:id/tailor', async (req, res, next) => {
   try {
     const parsed = z.object({ jobId: z.string().min(1) }).parse(req.body);
