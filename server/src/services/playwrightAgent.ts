@@ -48,14 +48,12 @@ export async function initializeBrowserRuntime(): Promise<void> {
   let browser: Browser | null = null;
   try {
     const { chromium } = await import('playwright');
-    const executablePath = chromium.executablePath();
-    await fs.promises.access(executablePath, fs.constants.X_OK);
     browser = await chromium.launch({
       headless: config.playwright.headless,
-      args: ['--disable-dev-shm-usage'],
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
     });
     browserRuntimeStatus = { available: true, error: null };
-    console.log('Playwright Chromium preflight passed.');
+    console.log('Playwright headless browser preflight passed.');
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown Chromium launch error';
     browserRuntimeStatus = { available: false, error: message };
