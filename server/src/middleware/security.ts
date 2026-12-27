@@ -17,7 +17,10 @@ export function applySecurityMiddleware(app: Express): void {
     cors({
       origin(origin, callback) {
         if (!origin || (config.nodeEnv !== 'production' && origin === 'null')) return callback(null, true);
-        if (allowedOrigins.includes(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+        const isLocalDevelopmentOrigin =
+          config.nodeEnv !== 'production' &&
+          (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
+        if (allowedOrigins.includes(origin) || isLocalDevelopmentOrigin) {
           return callback(null, true);
         }
         return callback(new Error(`Origin ${origin} not allowed by CORS`));

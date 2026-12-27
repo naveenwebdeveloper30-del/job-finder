@@ -166,6 +166,27 @@ function createEmptyDb(): LocalDatabase {
   };
 }
 
+// Only these Supabase tables currently define an updated_at column.
+// Keep generic writes aligned with the deployed schema; append-only tables and
+// lookup tables must not receive columns they do not have.
+const TABLES_WITH_UPDATED_AT = new Set<keyof LocalDatabase>([
+  'profiles',
+  'candidate_profiles',
+  'applications',
+  'agent_sessions',
+  'jobs',
+  'resumes',
+  'search_preferences',
+]);
+
+function withUpdatedAt(
+  table: keyof LocalDatabase,
+  record: Record<string, unknown>,
+  now: string,
+): Record<string, unknown> {
+  return TABLES_WITH_UPDATED_AT.has(table) ? { ...record, updated_at: now } : record;
+}
+
 let memoryDb: LocalDatabase | null = null;
 
 function loadLocalDb(): LocalDatabase {
@@ -339,7 +360,9 @@ export const dbStore = {
       id: record.id || uuidv4(),
       ...record,
       created_at: (record as Record<string, unknown>).created_at || now,
-      updated_at: (record as Record<string, unknown>).updated_at || now,
+      ...(TABLES_WITH_UPDATED_AT.has(table)
+        ? { updated_at: (record as Record<string, unknown>).updated_at || now }
+        : {}),
     } as unknown as T;
 
     const sb = getSupabaseAdmin();
@@ -365,7 +388,7 @@ export const dbStore = {
     if (sb) {
       const { data, error } = await sb
         .from(table)
-        .upsert({ ...record, updated_at: now }, { onConflict: conflictKeys.join(',') })
+        .upsert(withUpdatedAt(table, record, now), { onConflict: conflictKeys.join(',') })
         .select('*')
         .single();
       if (error) throw new Error(`DB upsert(${table}) failed: ${error.message}`);
@@ -403,7 +426,7 @@ export const dbStore = {
     if (sb) {
       const { data, error } = await sb
         .from(table)
-        .update({ ...patch, updated_at: now })
+        .update(withUpdatedAt(table, patch, now))
         .eq(idColumn, id)
         .select('*')
         .maybeSingle();

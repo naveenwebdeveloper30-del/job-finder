@@ -13,6 +13,7 @@ export function FindJobsPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [query, setQuery] = useState('');
+  const [location, setLocation] = useState('');
   const [discoverQuery, setDiscoverQuery] = useState('software engineer');
   const [workMode, setWorkMode] = useState('all');
   const [employmentType, setEmploymentType] = useState('all');
@@ -22,7 +23,7 @@ export function FindJobsPage() {
   const loadJobs = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ q: query, workMode, employmentType, minScore });
+      const params = new URLSearchParams({ q: query, location, workMode, employmentType, minScore });
       const data = await apiRequest<{ jobs: JobItem[] }>(`/api/jobs?${params.toString()}`);
       setJobs(data.jobs);
     } catch (err) {
@@ -41,7 +42,7 @@ export function FindJobsPage() {
     try {
       const res = await apiRequest<{ fetched: number; saved: number; sourcesQueried: string[]; errors: string[] }>('/api/jobs/discover', {
         method: 'POST',
-        body: JSON.stringify({ query: discoverQuery, limitPerSource: 20, includeMockPortal: includeMock }),
+        body: JSON.stringify({ query: discoverQuery, location: location.trim() || undefined, limitPerSource: 20, includeMockPortal: includeMock }),
       });
       toast.success(`Synced ${res.saved} jobs from ${res.sourcesQueried.join(', ')}`);
       if (res.errors.length) toast.warning(res.errors[0]);
@@ -104,7 +105,7 @@ export function FindJobsPage() {
         </div>
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-5">
         <div className="relative md:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input
@@ -115,6 +116,7 @@ export function FindJobsPage() {
             placeholder="Filter synced jobs by title, company, skill..."
           />
         </div>
+        <Input value={location} onChange={(e) => setLocation(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && loadJobs()} placeholder="Location (e.g. Hyderabad, India)" />
         <select
           value={workMode}
           onChange={(e) => setWorkMode(e.target.value)}

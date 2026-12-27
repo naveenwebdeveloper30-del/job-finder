@@ -32,6 +32,7 @@ export function ResumeBuilderPage() {
   const [selectedJobId, setSelectedJobId] = useState('');
   const [uploading, setUploading] = useState(false);
   const [tailoring, setTailoring] = useState(false);
+  const [importingResumeId, setImportingResumeId] = useState<string | null>(null);
 
   const load = async () => {
     const [r, j] = await Promise.all([
@@ -55,15 +56,27 @@ export function ResumeBuilderPage() {
     try {
       const form = new FormData();
       form.append('resume', file);
-      form.append('importSkills', 'true');
+      form.append('importSkills', 'false');
       await apiRequest('/api/resumes/upload', { method: 'POST', body: form });
-      toast.success('Resume parsed, ATS analyzed, and skills imported!');
+      toast.success('Resume parsed and ATS analyzed. Review detected skills before adding them to your profile.');
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploading(false);
       e.target.value = '';
+    }
+  };
+
+  const importDetectedSkills = async (resumeId: string) => {
+    setImportingResumeId(resumeId);
+    try {
+      const result = await apiRequest<{ imported: number }>(`/api/resumes/${resumeId}/import-skills`, { method: 'POST' });
+      toast.success(`${result.imported} detected skills added to your profile.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not import detected skills');
+    } finally {
+      setImportingResumeId(null);
     }
   };
 
@@ -156,8 +169,18 @@ export function ResumeBuilderPage() {
                 <div>
                   <p className="text-xs font-semibold text-emerald-500">Detected Skills</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(r.parsed_data?.technicalSkills || []).map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}
+                    {[...(r.parsed_data?.technicalSkills || []), ...(r.parsed_data?.softSkills || [])].map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}
                   </div>
+                  <p className="mt-2 text-[11px] text-muted-foreground">Detected skills are suggestions. Review the list above before importing them.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => importDetectedSkills(r.id)}
+                    disabled={importingResumeId === r.id || (!r.parsed_data?.technicalSkills?.length && !r.parsed_data?.softSkills?.length)}
+                  >
+                    {importingResumeId === r.id ? 'Importing...' : 'Confirm & Import Skills'}
+                  </Button>
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-amber-500">Suggested Improvements</p>

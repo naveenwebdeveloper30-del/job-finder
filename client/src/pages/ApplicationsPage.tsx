@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, Trash2, Briefcase } from 'lucide-react';
+import { Download, ExternalLink, Trash2, Briefcase, History, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiDownload, apiRequest } from '../lib/api';
 import { formatDate } from '../lib/utils';
@@ -24,12 +24,17 @@ export function ApplicationsPage() {
   const [apps, setApps] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('ALL');
+  const [timelineId, setTimelineId] = useState<string | null>(null);
+  const [events, setEvents] = useState<Array<{ id: string; event_type: string; message: string; created_at: string }>>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
       const data = await apiRequest<{ applications: ApplicationItem[] }>('/api/applications');
       setApps(data.applications);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load applications');
     } finally {
       setLoading(false);
     }
@@ -49,10 +54,28 @@ export function ApplicationsPage() {
     }
   };
 
+  const showTimeline = async (id: string) => {
+    setTimelineId(id);
+    setEventsLoading(true);
+    try {
+      const data = await apiRequest<{ events: Array<{ id: string; event_type: string; message: string; created_at: string }> }>(`/api/applications/${id}/events`);
+      setEvents(data.events);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load application history');
+      setTimelineId(null);
+    } finally {
+      setEventsLoading(false);
+    }
+  };
+
   const remove = async (id: string) => {
-    await apiRequest(`/api/applications/${id}`, { method: 'DELETE' });
-    setApps((prev) => prev.filter((a) => a.id !== id));
-    toast.success('Application removed');
+    try {
+      await apiRequest(`/api/applications/${id}`, { method: 'DELETE' });
+      setApps((prev) => prev.filter((a) => a.id !== id));
+      toast.success('Application removed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not remove application');
+    }
   };
 
   const shown = filter === 'ALL' ? apps : apps.filter((a) => a.status === filter);
@@ -81,6 +104,23 @@ export function ApplicationsPage() {
           </button>
         ))}
       </div>
+
+      {timelineId && (
+        <Card className="p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div><h2 className="font-semibold">Application history</h2><p className="text-xs text-muted-foreground">Status changes and recorded events</p></div>
+            <Button variant="ghost" size="icon" aria-label="Close history" onClick={() => setTimelineId(null)}><X className="h-4 w-4" /></Button>
+          </div>
+          {eventsLoading ? <Skeleton className="h-16" /> : events.length === 0 ? <p className="text-sm text-muted-foreground">No history events recorded yet.</p> : (
+            <ol className="space-y-3">
+              {events.map((event) => <li key={event.id} className="border-l-2 border-primary/30 pl-3">
+                <p className="text-sm">{event.message}</p>
+                <p className="text-xs text-muted-foreground">{event.event_type} · {formatDate(event.created_at)}</p>
+              </li>)}
+            </ol>
+          )}
+        </Card>
+      )}
 
       {loading ? (
         <div className="space-y-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}</div>
@@ -130,7 +170,8 @@ export function ApplicationsPage() {
                         <a href={a.apply_url} target="_blank" rel="noreferrer">
                           <Button variant="ghost" size="icon"><ExternalLink className="h-4 w-4" /></Button>
                         </a>
-                        <Button variant="ghost" size="icon" onClick={() => remove(a.id)}>
+                        <Button variant="ghost" size="icon" aria-label="View application history" onClick={() => void showTimeline(a.id)}><History className="h-4 w-4" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => void remove(a.id)}>
                           <Trash2 className="h-4 w-4 text-rose-500" />
                         </Button>
                       </div>
