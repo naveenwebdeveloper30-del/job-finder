@@ -48,6 +48,12 @@ function inferGraduationBatch(text: string): string[] {
 
 const lastFetchBySource = new Map<string, number>();
 
+async function markSourceSynced(sourceName: string): Promise<void> {
+  const source = await dbStore.findOne<{ id: string } & Record<string, unknown>>('job_sources', { name: sourceName });
+  if (!source?.id) return;
+  await dbStore.update('job_sources', String(source.id), { last_synced_at: new Date().toISOString() });
+}
+
 async function respectRateLimit(source: string): Promise<void> {
   const last = lastFetchBySource.get(source) || 0;
   const elapsed = Date.now() - last;
@@ -134,7 +140,7 @@ export async function discoverJobsFromPublicSources(options: {
           is_active: true,
         });
       }
-      await dbStore.update('job_sources', 'src-arbeitnow', { last_synced_at: new Date().toISOString() });
+      await markSourceSynced('Arbeitnow');
     } else {
       errors.push(`Arbeitnow returned HTTP ${res.status}`);
     }
@@ -192,7 +198,7 @@ export async function discoverJobsFromPublicSources(options: {
           is_active: true,
         });
       }
-      await dbStore.update('job_sources', 'src-remotive', { last_synced_at: new Date().toISOString() });
+      await markSourceSynced('Remotive');
     } else {
       errors.push(`Remotive returned HTTP ${res.status}`);
     }
@@ -252,7 +258,7 @@ export async function discoverJobsFromPublicSources(options: {
           is_active: true,
         });
       }
-      await dbStore.update('job_sources', 'src-greenhouse', { last_synced_at: new Date().toISOString() });
+      await markSourceSynced('Greenhouse');
     } catch {
       // Non-fatal per board
     }
@@ -307,7 +313,7 @@ export async function discoverJobsFromPublicSources(options: {
           is_active: true,
         });
       }
-      await dbStore.update('job_sources', 'src-lever', { last_synced_at: new Date().toISOString() });
+      await markSourceSynced('Lever');
     } catch {
       // Non-fatal
     }
