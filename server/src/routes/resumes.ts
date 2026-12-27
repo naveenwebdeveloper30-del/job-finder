@@ -232,7 +232,7 @@ resumesRouter.get('/:id/download', async (req, res, next) => {
       return;
     }
 
-    const filename = path.basename(resume.file_name || 'resume.pdf').replace(/[\\r\\n"]/g, '_');
+    const filename = path.basename(resume.file_name || 'resume.pdf').replace(/[\r\n"]/g, '_');
     const storage = getSupabaseAdmin();
     if (path.isAbsolute(resume.storage_path)) {
       const resolved = path.resolve(resume.storage_path);
