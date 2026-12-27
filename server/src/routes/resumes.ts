@@ -62,6 +62,9 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
     }
     const analysis = analyzeResumeText(rawText);
 
+    // Read existing records before writing any file so a DB read failure cannot orphan an object.
+    const existing = await dbStore.list('resumes', { user_id: req.user!.id });
+
     // Private cloud storage in production; local disk is development-only.
     const safeUserDir = req.user!.id.replace(/[^a-zA-Z0-9_-]/g, '');
     const ext = (path.extname(req.file.originalname) || '.pdf').toLowerCase().replace(/[^.a-z0-9]/g, '');
@@ -85,7 +88,6 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
       fs.writeFileSync(localStoragePath, req.file.buffer);
     }
 
-    const existing = await dbStore.list('resumes', { user_id: req.user!.id });
     let record: ResumeRecord & Record<string, unknown>;
     try {
       record = await dbStore.insert<ResumeRecord & Record<string, unknown>>('resumes', {
