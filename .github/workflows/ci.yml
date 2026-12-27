@@ -17,6 +17,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install Playwright headless shell via server prebuild
+        run: npm run prebuild --workspace=server
       - name: Verify installed Playwright headless shell
         run: |
           node --input-type=module -e '
