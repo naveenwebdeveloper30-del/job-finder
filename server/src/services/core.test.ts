@@ -112,6 +112,32 @@ describe('eligibilityEngine', () => {
     expect(match.classification).toBe('Not Eligible');
     expect(match.graduation_eligible).toBe(false);
   });
+
+  it('rewards a preferred work mode and preferred location', () => {
+    const match = evaluateJobMatch('u-1', {
+      ...baseJob,
+      location: 'Hyderabad, India',
+      work_mode: 'hybrid',
+      graduation_batch: [],
+    }, { ...baseProfile, preferred_locations: ['Hyderabad'], work_mode_preferences: ['hybrid'] }, skills);
+    expect(match.location_score).toBe(100);
+    expect(match.explanation).toContain('Matches a preferred location');
+    expect(match.explanation).toContain('Matches preferred work mode: hybrid');
+  });
+
+  it('compares salary only when job and candidate currencies match', () => {
+    const job = { ...baseJob, salary_max: 900000, salary_currency: 'INR', graduation_batch: [] };
+    const candidate = { ...baseProfile, expected_salary_min: 1000000, salary_currency: 'INR' };
+    const mismatch = evaluateJobMatch('u-1', job, candidate, skills);
+    expect(mismatch.salary_compatible).toBe(false);
+    expect(mismatch.missing_requirements.join(' ')).toContain('INR');
+
+    const otherCurrency = evaluateJobMatch('u-1', job, { ...candidate, salary_currency: 'USD' }, skills);
+    expect(otherCurrency.salary_compatible).toBeNull();
+
+    const unknownCurrency = evaluateJobMatch('u-1', { ...job, salary_currency: null }, candidate, skills);
+    expect(unknownCurrency.salary_compatible).toBeNull();
+  });
 });
 
 describe('resumeParser & emailSync & csvEscape', () => {
