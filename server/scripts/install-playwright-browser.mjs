@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const browserCache = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), '.cache', 'ms-playwright');
+const browserCache = process.env.PLAYWRIGHT_BROWSERS_PATH || '0';
 process.env.PLAYWRIGHT_BROWSERS_PATH = browserCache;
 
 console.log('[playwright-prebuild] Node:', process.version);
