@@ -18,6 +18,9 @@ interface CandidateForm {
   linkedin_url: string;
   portfolio_url: string;
   expected_salary_min: string;
+  expected_salary_max: string;
+  salary_currency: string;
+  work_mode_preferences_csv: string;
   notice_period_days: string;
   work_authorization: string;
   years_of_experience: string;
@@ -37,7 +40,7 @@ export function ProfilePage() {
   const [form, setForm] = useState<CandidateForm>({
     full_name: '', email: '', phone: '', current_location: '', headline: '', summary: '',
     graduation_year: '', cgpa: '', percentage: '', github_url: '', linkedin_url: '', portfolio_url: '',
-    expected_salary_min: '', notice_period_days: '', work_authorization: '', years_of_experience: '0',
+    expected_salary_min: '', expected_salary_max: '', salary_currency: 'INR', work_mode_preferences_csv: 'remote, hybrid, onsite', notice_period_days: '', work_authorization: '', years_of_experience: '0',
     active_backlogs: '0', willing_to_relocate: false, internship_available: false,
     preferred_locations_csv: '', preferred_roles_csv: '',
   });
@@ -75,7 +78,10 @@ export function ProfilePage() {
         github_url: String(c.github_url || ''),
         linkedin_url: String(c.linkedin_url || ''),
         portfolio_url: String(c.portfolio_url || ''),
-        expected_salary_min: c.expected_salary_min ? String(c.expected_salary_min) : '',
+        expected_salary_min: c.expected_salary_min != null ? String(c.expected_salary_min) : '',
+        expected_salary_max: c.expected_salary_max != null ? String(c.expected_salary_max) : '',
+        salary_currency: String(c.salary_currency || 'INR'),
+        work_mode_preferences_csv: Array.isArray(c.work_mode_preferences) ? c.work_mode_preferences.join(', ') : 'remote, hybrid, onsite',
         notice_period_days: c.notice_period_days != null ? String(c.notice_period_days) : '',
         work_authorization: String(c.work_authorization || ''),
         years_of_experience: String(c.years_of_experience ?? 0),
@@ -116,6 +122,9 @@ export function ProfilePage() {
           linkedin_url: form.linkedin_url || null,
           portfolio_url: form.portfolio_url || null,
           expected_salary_min: form.expected_salary_min ? Number(form.expected_salary_min) : null,
+          expected_salary_max: form.expected_salary_max ? Number(form.expected_salary_max) : null,
+          salary_currency: form.salary_currency.trim().toUpperCase() || 'INR',
+          work_mode_preferences: form.work_mode_preferences_csv.split(',').map((s) => s.trim().toLowerCase()).filter((s) => ['remote', 'hybrid', 'onsite'].includes(s)),
           notice_period_days: form.notice_period_days !== '' ? Number(form.notice_period_days) : null,
           work_authorization: form.work_authorization || null,
           years_of_experience: Number(form.years_of_experience) || 0,
@@ -267,6 +276,9 @@ export function ProfilePage() {
             {field('LinkedIn URL', 'linkedin_url', 'url', 'https://linkedin.com/in/username')}
             {field('Portfolio URL', 'portfolio_url', 'url', 'https://yoursite.dev')}
             {field('Expected Min Salary', 'expected_salary_min', 'number', '60000')}
+            {field('Expected Max Salary', 'expected_salary_max', 'number', '120000')}
+            {field('Salary Currency', 'salary_currency', 'text', 'INR')}
+            {field('Work Modes (remote, hybrid, onsite)', 'work_mode_preferences_csv', 'text', 'remote, hybrid')}
             {field('Work Authorization', 'work_authorization', 'text', 'Authorized to work')}
             {field('Headline', 'headline', 'text', 'Full-Stack Developer')}
           </div>
