@@ -401,7 +401,11 @@ export async function discoverJobsFromPublicSources(options: {
             try { return new URL(url).hostname.replace(/^www\./, '').split('.')[0].replace(/[-_]/g, ' '); }
             catch { return 'Unknown employer'; }
           })();
-          if (!matchesQuery(title, company, options.location || '', description)) continue;
+          // Location is already part of the Firecrawl search query. Search snippets often omit
+          // location metadata, so do not reject otherwise relevant results for that reason.
+          const searchable = `${title} ${company} ${description}`.toLowerCase();
+          const queryTerms = query.split(/\\s+/).filter((term) => term.length > 2);
+          if (queryTerms.length && !queryTerms.some((term) => searchable.includes(term))) continue;
           const scam = analyzeJobScamRisk({ title, companyName: company, description, applyUrl: url });
           discovered.push({
             external_id: url,
