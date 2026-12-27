@@ -24,3 +24,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Build backend container and verify bundled Chromium
+        run: docker build --file server/Dockerfile --tag jobpilot-api:ci .
