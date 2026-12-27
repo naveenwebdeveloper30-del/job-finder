@@ -33,6 +33,11 @@ export const config = {
     ollamaModel: process.env.OLLAMA_MODEL || 'llama3.2',
   },
 
+  firecrawl: {
+    apiKey: process.env.FIRECRAWL_API_KEY || '',
+    isConfigured: Boolean(process.env.FIRECRAWL_API_KEY),
+  },
+
   redis: {
     url: process.env.REDIS_URL || '',
     isConfigured: Boolean(process.env.REDIS_URL),
