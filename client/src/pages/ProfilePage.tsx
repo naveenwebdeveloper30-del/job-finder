@@ -187,6 +187,16 @@ export function ProfilePage() {
       toast.error('Institution and degree are required');
       return;
     }
+    const startYear = educationForm.start_year ? Number(educationForm.start_year) : null;
+    const endYear = educationForm.end_year ? Number(educationForm.end_year) : null;
+    if (startYear !== null && (!Number.isInteger(startYear) || startYear < 1970 || startYear > 2035)) {
+      toast.error('Enter a valid education start year');
+      return;
+    }
+    if (endYear !== null && (!Number.isInteger(endYear) || endYear < 1970 || endYear > 2035 || (startYear !== null && endYear < startYear))) {
+      toast.error('End year must be valid and cannot be before start year');
+      return;
+    }
     try {
       await apiRequest('/api/profile/education', {
         method: 'POST',
@@ -195,8 +205,8 @@ export function ProfilePage() {
           institution: educationForm.institution.trim(),
           degree: educationForm.degree.trim(),
           field_of_study: educationForm.field_of_study.trim() || null,
-          start_year: educationForm.start_year ? Number(educationForm.start_year) : null,
-          end_year: educationForm.is_current || !educationForm.end_year ? null : Number(educationForm.end_year),
+          start_year: startYear,
+          end_year: educationForm.is_current ? null : endYear,
           grade: educationForm.grade.trim() || null,
         }),
       });
@@ -221,6 +231,10 @@ export function ProfilePage() {
   const addExperience = async () => {
     if (!experienceForm.company.trim() || !experienceForm.title.trim()) {
       toast.error('Company and role are required');
+      return;
+    }
+    if (experienceForm.start_date && experienceForm.end_date && experienceForm.end_date < experienceForm.start_date) {
+      toast.error('Experience end date cannot be before start date');
       return;
     }
     try {
