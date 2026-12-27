@@ -47,7 +47,7 @@ export const config = {
 
   playwright: {
     headless: process.env.PLAYWRIGHT_HEADLESS !== 'false',
-    maxSessions: Math.max(1, parseInt(process.env.MAX_BROWSER_SESSIONS || '2', 10)),
+    maxSessions: Math.max(1, parseInt(process.env.MAX_BROWSER_SESSIONS || '1', 10)),
     enableMockPortal: process.env.ENABLE_MOCK_PORTAL === 'true' && process.env.NODE_ENV !== 'production',
   },
 
