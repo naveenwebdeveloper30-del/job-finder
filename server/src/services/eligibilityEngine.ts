@@ -111,7 +111,7 @@ export function evaluateJobMatch(
   const candidateCurrency = (profile?.salary_currency || 'INR').toUpperCase();
   const jobCurrency = (job.salary_currency || '').toUpperCase();
   if (job.salary_max != null && profile?.expected_salary_min != null
-    && (!jobCurrency || jobCurrency === candidateCurrency)) {
+    && jobCurrency && jobCurrency === candidateCurrency) {
     salaryCompatible = job.salary_max >= profile.expected_salary_min;
     if (!salaryCompatible) {
       missingRequirements.push(`Salary range is below the expected minimum (${profile.expected_salary_min} ${candidateCurrency})`);
