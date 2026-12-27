@@ -85,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) throw new Error('Supabase Auth is not configured yet. Configure Google OAuth in Supabase Dashboard.');
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: `${window.location.origin}/#/dashboard` },
     });
     if (error) throw error;
   };
@@ -106,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetPassword = async (email: string) => {
     if (!supabase) throw new Error('Password reset requires Supabase Auth configuration.');
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth`,
+      redirectTo: `${window.location.origin}/#/auth`,
     });
     if (error) throw error;
   };
