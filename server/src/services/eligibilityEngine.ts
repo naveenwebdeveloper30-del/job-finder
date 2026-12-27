@@ -94,22 +94,27 @@ export function evaluateJobMatch(
   const preferredLocations = (profile?.preferred_locations || []).map((l) => l.toLowerCase());
   const jobLoc = (job.location || '').toLowerCase();
 
-  if (job.work_mode === 'remote' && preferredModes.includes('remote')) {
+  const modeMatches = preferredModes.includes(job.work_mode);
+  const locationMatches = preferredLocations.some((l) => jobLoc.includes(l));
+  if (locationMatches && modeMatches) {
     locationScore = 100;
-  } else if (preferredLocations.some((l) => jobLoc.includes(l))) {
-    locationScore = 100;
-  } else if (profile?.willing_to_relocate) {
-    locationScore = 80;
-  } else if (preferredLocations.length > 0 && job.work_mode !== 'remote') {
+  } else if (locationMatches || modeMatches) {
+    locationScore = 88;
+  } else if (profile?.willing_to_relocate && job.work_mode !== 'remote') {
+    locationScore = 78;
+  } else if (preferredLocations.length > 0 || preferredModes.length > 0) {
     locationScore = 45;
   }
 
-  // Salary compatibility
+  // Compare salary only when both sides use the same currency; never compare unlike currencies.
   let salaryCompatible: boolean | null = null;
-  if (job.salary_max && profile?.expected_salary_min) {
+  const candidateCurrency = (profile?.salary_currency || 'INR').toUpperCase();
+  const jobCurrency = (job.salary_currency || '').toUpperCase();
+  if (job.salary_max != null && profile?.expected_salary_min != null
+    && (!jobCurrency || jobCurrency === candidateCurrency)) {
     salaryCompatible = job.salary_max >= profile.expected_salary_min;
     if (!salaryCompatible) {
-      missingRequirements.push(`Salary range below expected minimum (${profile.expected_salary_min})`);
+      missingRequirements.push(`Salary range is below the expected minimum (${profile.expected_salary_min} ${candidateCurrency})`);
     }
   }
 
@@ -134,7 +139,10 @@ export function evaluateJobMatch(
 
   const explanationParts: string[] = [];
   if (matchedSkills.length > 0) explanationParts.push(`Matched ${matchedSkills.length}/${Math.max(jobSkills.length, matchedSkills.length)} skills (${matchedSkills.slice(0, 5).join(', ')})`);
-  if (job.work_mode === 'remote') explanationParts.push('Remote-friendly');
+  if (modeMatches) explanationParts.push(`Matches preferred work mode: ${job.work_mode}`);
+  if (locationMatches) explanationParts.push('Matches a preferred location');
+  if (salaryCompatible === true) explanationParts.push('Salary range meets your expected minimum');
+  if (salaryCompatible === false) explanationParts.push('Salary range is below your expected minimum');
   if (graduationEligible === false) explanationParts.push('Graduation batch does not match');
   if (graduationEligible === null) explanationParts.push('Complete graduation year in profile to verify eligibility');
   if (job.scam_risk_score >= 40) explanationParts.push('Warning: review scam detection alerts before applying');
