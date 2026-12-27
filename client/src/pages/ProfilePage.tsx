@@ -30,6 +30,8 @@ interface CandidateForm {
 
 interface SkillRow { id: string; name: string; category: string }
 interface ScreeningRow { id: string; question_pattern: string; answer: string }
+interface EducationRow { id: string; institution: string; degree: string; field_of_study: string | null; start_year: number | null; end_year: number | null; grade: string | null; is_current: boolean }
+interface ExperienceRow { id: string; company: string; title: string; experience_type: string; location: string | null; start_date: string | null; end_date: string | null; is_current: boolean; description: string | null }
 
 export function ProfilePage() {
   const [form, setForm] = useState<CandidateForm>({
@@ -40,7 +42,11 @@ export function ProfilePage() {
     preferred_locations_csv: '', preferred_roles_csv: '',
   });
   const [skills, setSkills] = useState<SkillRow[]>([]);
+  const [education, setEducation] = useState<EducationRow[]>([]);
+  const [experience, setExperience] = useState<ExperienceRow[]>([]);
   const [screening, setScreening] = useState<ScreeningRow[]>([]);
+  const [educationForm, setEducationForm] = useState({ institution: '', degree: '', field_of_study: '', start_year: '', end_year: '', grade: '', is_current: false });
+  const [experienceForm, setExperienceForm] = useState({ company: '', title: '', experience_type: 'internship', location: '', start_date: '', end_date: '', is_current: false, description: '' });
   const [newSkill, setNewSkill] = useState('');
   const [newQ, setNewQ] = useState('');
   const [newA, setNewA] = useState('');
@@ -50,6 +56,8 @@ export function ProfilePage() {
     const data = await apiRequest<{
       candidate: Record<string, unknown> | null;
       skills: SkillRow[];
+      education: EducationRow[];
+      experience: ExperienceRow[];
       screeningAnswers: ScreeningRow[];
     }>('/api/profile');
     const c = data.candidate;
@@ -79,6 +87,8 @@ export function ProfilePage() {
       });
     }
     setSkills(data.skills || []);
+    setEducation(data.education || []);
+    setExperience(data.experience || []);
     setScreening(data.screeningAnswers || []);
   };
 
@@ -134,6 +144,78 @@ export function ProfilePage() {
   const removeSkill = async (id: string) => {
     await apiRequest(`/api/profile/skills/${id}`, { method: 'DELETE' });
     await load();
+  };
+
+  const addEducation = async () => {
+    if (!educationForm.institution.trim() || !educationForm.degree.trim()) {
+      toast.error('Institution and degree are required');
+      return;
+    }
+    try {
+      await apiRequest('/api/profile/education', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...educationForm,
+          institution: educationForm.institution.trim(),
+          degree: educationForm.degree.trim(),
+          field_of_study: educationForm.field_of_study.trim() || null,
+          start_year: educationForm.start_year ? Number(educationForm.start_year) : null,
+          end_year: educationForm.is_current || !educationForm.end_year ? null : Number(educationForm.end_year),
+          grade: educationForm.grade.trim() || null,
+        }),
+      });
+      setEducationForm({ institution: '', degree: '', field_of_study: '', start_year: '', end_year: '', grade: '', is_current: false });
+      await load();
+      toast.success('Education added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add education');
+    }
+  };
+
+  const removeEducation = async (id: string) => {
+    try {
+      await apiRequest(`/api/profile/education/${id}`, { method: 'DELETE' });
+      await load();
+      toast.success('Education removed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not remove education');
+    }
+  };
+
+  const addExperience = async () => {
+    if (!experienceForm.company.trim() || !experienceForm.title.trim()) {
+      toast.error('Company and role are required');
+      return;
+    }
+    try {
+      await apiRequest('/api/profile/experience', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...experienceForm,
+          company: experienceForm.company.trim(),
+          title: experienceForm.title.trim(),
+          location: experienceForm.location.trim() || null,
+          start_date: experienceForm.start_date || null,
+          end_date: experienceForm.is_current || !experienceForm.end_date ? null : experienceForm.end_date,
+          description: experienceForm.description.trim() || null,
+        }),
+      });
+      setExperienceForm({ company: '', title: '', experience_type: 'internship', location: '', start_date: '', end_date: '', is_current: false, description: '' });
+      await load();
+      toast.success('Experience added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add experience');
+    }
+  };
+
+  const removeExperience = async (id: string) => {
+    try {
+      await apiRequest(`/api/profile/experience/${id}`, { method: 'DELETE' });
+      await load();
+      toast.success('Experience removed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not remove experience');
+    }
   };
 
   const addScreening = async () => {
@@ -210,6 +292,43 @@ export function ProfilePage() {
       </form>
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5 space-y-3">
+          <h2 className="text-sm font-semibold">Education</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input value={educationForm.institution} onChange={(e) => setEducationForm((v) => ({ ...v, institution: e.target.value }))} placeholder="Institution / College" />
+            <Input value={educationForm.degree} onChange={(e) => setEducationForm((v) => ({ ...v, degree: e.target.value }))} placeholder="Degree (e.g. B.Tech)" />
+            <Input value={educationForm.field_of_study} onChange={(e) => setEducationForm((v) => ({ ...v, field_of_study: e.target.value }))} placeholder="Field of study" />
+            <Input type="number" min="1970" max="2035" value={educationForm.start_year} onChange={(e) => setEducationForm((v) => ({ ...v, start_year: e.target.value }))} placeholder="Start year" />
+            <Input type="number" min="1970" max="2035" value={educationForm.end_year} disabled={educationForm.is_current} onChange={(e) => setEducationForm((v) => ({ ...v, end_year: e.target.value }))} placeholder="End year" />
+            <Input value={educationForm.grade} onChange={(e) => setEducationForm((v) => ({ ...v, grade: e.target.value }))} placeholder="Grade / CGPA / Percentage" />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={educationForm.is_current} onChange={(e) => setEducationForm((v) => ({ ...v, is_current: e.target.checked, end_year: '' }))} /> Currently studying here</label>
+          <Button type="button" onClick={addEducation}><Plus className="h-4 w-4" /> Add Education</Button>
+          <div className="space-y-2">
+            {education.map((item) => <div key={item.id} className="flex items-start justify-between gap-2 rounded-lg border border-border p-3 text-sm"><div><p className="font-medium">{item.degree} · {item.institution}</p><p className="text-xs text-muted-foreground">{item.field_of_study || 'Field not specified'} · {item.start_year || '—'}–{item.is_current ? 'Present' : item.end_year || '—'}</p></div><button type="button" aria-label="Remove education" onClick={() => removeEducation(item.id)} className="text-muted-foreground hover:text-rose-500"><X className="h-4 w-4" /></button></div>)}
+            {!education.length && <p className="text-xs text-muted-foreground">No education added yet.</p>}
+          </div>
+        </Card>
+
+        <Card className="p-5 space-y-3">
+          <h2 className="text-sm font-semibold">Experience & Internships</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input value={experienceForm.company} onChange={(e) => setExperienceForm((v) => ({ ...v, company: e.target.value }))} placeholder="Company / Organization" />
+            <Input value={experienceForm.title} onChange={(e) => setExperienceForm((v) => ({ ...v, title: e.target.value }))} placeholder="Role / Job title" />
+            <select className="h-10 rounded-md border border-border bg-background px-3 text-sm" value={experienceForm.experience_type} onChange={(e) => setExperienceForm((v) => ({ ...v, experience_type: e.target.value }))}><option value="internship">Internship</option><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="freelance">Freelance</option></select>
+            <Input value={experienceForm.location} onChange={(e) => setExperienceForm((v) => ({ ...v, location: e.target.value }))} placeholder="Location (optional)" />
+            <Input type="date" value={experienceForm.start_date} onChange={(e) => setExperienceForm((v) => ({ ...v, start_date: e.target.value }))} />
+            <Input type="date" value={experienceForm.end_date} disabled={experienceForm.is_current} onChange={(e) => setExperienceForm((v) => ({ ...v, end_date: e.target.value }))} />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={experienceForm.is_current} onChange={(e) => setExperienceForm((v) => ({ ...v, is_current: e.target.checked, end_date: '' }))} /> Currently working here</label>
+          <Textarea value={experienceForm.description} onChange={(e) => setExperienceForm((v) => ({ ...v, description: e.target.value }))} placeholder="Responsibilities and achievements (optional)" />
+          <Button type="button" onClick={addExperience}><Plus className="h-4 w-4" /> Add Experience</Button>
+          <div className="space-y-2">
+            {experience.map((item) => <div key={item.id} className="flex items-start justify-between gap-2 rounded-lg border border-border p-3 text-sm"><div><p className="font-medium">{item.title} · {item.company}</p><p className="text-xs text-muted-foreground">{item.experience_type.replace('_', ' ')} · {item.start_date || '—'}–{item.is_current ? 'Present' : item.end_date || '—'}</p>{item.description && <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>}</div><button type="button" aria-label="Remove experience" onClick={() => removeExperience(item.id)} className="text-muted-foreground hover:text-rose-500"><X className="h-4 w-4" /></button></div>)}
+            {!experience.length && <p className="text-xs text-muted-foreground">No experience added yet.</p>}
+          </div>
+        </Card>
+
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold">Verified Skills</h2>
           <div className="mb-3 flex gap-2">
