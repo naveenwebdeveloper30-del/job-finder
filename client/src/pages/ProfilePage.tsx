@@ -99,11 +99,33 @@ export function ProfilePage() {
   };
 
   useEffect(() => {
-    void load();
+    void load().catch((err) => toast.error(err instanceof Error ? err.message : 'Could not load candidate profile'));
   }, []);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    const minSalary = form.expected_salary_min === '' ? null : Number(form.expected_salary_min);
+    const maxSalary = form.expected_salary_max === '' ? null : Number(form.expected_salary_max);
+    if (minSalary !== null && (!Number.isInteger(minSalary) || minSalary < 0)) {
+      toast.error('Minimum salary must be a valid non-negative whole number');
+      return;
+    }
+    if (maxSalary !== null && (!Number.isInteger(maxSalary) || maxSalary < 0)) {
+      toast.error('Maximum salary must be a valid non-negative whole number');
+      return;
+    }
+    if (minSalary !== null && maxSalary !== null && maxSalary < minSalary) {
+      toast.error('Maximum salary cannot be lower than minimum salary');
+      return;
+    }
+    if (form.cgpa !== '' && (Number(form.cgpa) < 0 || Number(form.cgpa) > 10)) {
+      toast.error('CGPA must be between 0 and 10');
+      return;
+    }
+    if (form.percentage !== '' && (Number(form.percentage) < 0 || Number(form.percentage) > 100)) {
+      toast.error('Percentage must be between 0 and 100');
+      return;
+    }
     setSaving(true);
     try {
       await apiRequest('/api/profile', {
@@ -121,8 +143,8 @@ export function ProfilePage() {
           github_url: form.github_url || null,
           linkedin_url: form.linkedin_url || null,
           portfolio_url: form.portfolio_url || null,
-          expected_salary_min: form.expected_salary_min ? Number(form.expected_salary_min) : null,
-          expected_salary_max: form.expected_salary_max ? Number(form.expected_salary_max) : null,
+          expected_salary_min: minSalary,
+          expected_salary_max: maxSalary,
           salary_currency: form.salary_currency.trim().toUpperCase() || 'INR',
           work_mode_preferences: form.work_mode_preferences_csv.split(',').map((s) => s.trim().toLowerCase()).filter((s) => ['remote', 'hybrid', 'onsite'].includes(s)),
           notice_period_days: form.notice_period_days !== '' ? Number(form.notice_period_days) : null,
@@ -145,9 +167,14 @@ export function ProfilePage() {
 
   const addSkill = async () => {
     if (!newSkill.trim()) return;
-    await apiRequest('/api/profile/skills', { method: 'POST', body: JSON.stringify({ name: newSkill.trim() }) });
-    setNewSkill('');
-    await load();
+    try {
+      await apiRequest('/api/profile/skills', { method: 'POST', body: JSON.stringify({ name: newSkill.trim() }) });
+      setNewSkill('');
+      await load();
+      toast.success('Skill added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add skill');
+    }
   };
 
   const removeSkill = async (id: string) => {
@@ -229,13 +256,18 @@ export function ProfilePage() {
 
   const addScreening = async () => {
     if (!newQ.trim() || !newA.trim()) return;
-    await apiRequest('/api/profile/screening-answers', {
-      method: 'POST',
-      body: JSON.stringify({ question_pattern: newQ.trim(), answer: newA.trim(), confirmed_by_user: true }),
-    });
-    setNewQ('');
-    setNewA('');
-    await load();
+    try {
+      await apiRequest('/api/profile/screening-answers', {
+        method: 'POST',
+        body: JSON.stringify({ question_pattern: newQ.trim(), answer: newA.trim(), confirmed_by_user: true }),
+      });
+      setNewQ('');
+      setNewA('');
+      await load();
+      toast.success('Confirmed answer saved');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save answer');
+    }
   };
 
   const field = (label: string, key: keyof CandidateForm, type = 'text', placeholder = '') => (
