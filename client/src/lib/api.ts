@@ -47,7 +47,16 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 export async function apiDownload(path: string, filename: string): Promise<void> {
   const authHeaders = await getAuthHeaders();
   const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders });
-  if (!res.ok) throw new Error('Download failed');
+  if (!res.ok) {
+    let message = `Download failed (${res.status})`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody.error) message = errBody.error;
+    } catch {
+      // Keep the status-based fallback.
+    }
+    throw new Error(message);
+  }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
