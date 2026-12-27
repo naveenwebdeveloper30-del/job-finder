@@ -55,9 +55,9 @@ export function ResumeBuilderPage() {
     try {
       const form = new FormData();
       form.append('resume', file);
-      form.append('importSkills', 'true');
+      form.append('importSkills', 'false');
       await apiRequest('/api/resumes/upload', { method: 'POST', body: form });
-      toast.success('Resume parsed, ATS analyzed, and skills imported!');
+      toast.success('Resume parsed and ATS analyzed. Review detected skills before adding them to your profile.');
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed');
