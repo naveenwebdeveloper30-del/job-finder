@@ -20,6 +20,7 @@ export function LiveAgentPage() {
   const [verifications, setVerifications] = useState<VerificationRequest[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [queueEngine, setQueueEngine] = useState('in_process');
+  const [queueDurable, setQueueDurable] = useState(false);
   const [controlActive, setControlActive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [typeText, setTypeText] = useState('');
@@ -32,11 +33,12 @@ export function LiveAgentPage() {
       const data = await apiRequest<{
         sessions: AgentSession[];
         pendingVerifications: VerificationRequest[];
-        queue: { engine: string };
+        queue: { engine: string; durable: boolean };
       }>('/api/agent/sessions');
       setSessions(data.sessions);
       setVerifications(data.pendingVerifications);
       setQueueEngine(data.queue.engine);
+      setQueueDurable(data.queue.durable);
       if (!selectedId && data.sessions[0]) setSelectedId(data.sessions[0].id);
     } catch {
       // Ignore transient poll errors
@@ -259,7 +261,7 @@ export function LiveAgentPage() {
             <PulseDot color={wsConnected ? 'bg-emerald-500' : 'bg-amber-500'} />
           </h1>
           <p className="text-sm text-muted-foreground">
-            Interactive Playwright control, live WebSocket frames, and human-in-the-loop pause controls · Queue: <code>{queueEngine}</code>
+            Interactive Playwright control, live WebSocket frames, and human-in-the-loop pause controls · Session runtime: <code>{queueEngine}</code>{!queueDurable && <span className="ml-1 text-amber-500">(process-local, not durable)</span>}
           </p>
         </div>
         <Button variant="destructive" onClick={stopAll}>
