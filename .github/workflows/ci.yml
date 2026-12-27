@@ -21,7 +21,7 @@ jobs:
         run: npm run prebuild --workspace=server
       - name: Verify installed Playwright headless shell
         run: |
-          node --input-type=module -e '
+          PLAYWRIGHT_BROWSERS_PATH=0 node --input-type=module -e '
             import("playwright").then(async ({ chromium }) => {
               const browser = await chromium.launch({
                 headless: true,
