@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Upload, FileText, CheckCircle2, Sparkles, Trash2 } from 'lucide-react';
+import { Upload, FileText, CheckCircle2, Sparkles, Trash2, Download } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest } from '../lib/api';
+import { apiDownload, apiRequest } from '../lib/api';
 import { Button, Card, Badge, Progress, EmptyState } from '../components/ui/primitives';
 import type { JobItem } from '../types';
 
@@ -11,7 +11,7 @@ interface ResumeRow {
   ats_score: number | null;
   ats_feedback: { strengths?: string[]; improvements?: string[]; missingSections?: string[]; disclaimer?: string };
   parsed_data: { technicalSkills?: string[]; softSkills?: string[]; extractedEmail?: string };
-  created_at: string;
+  created_at: string;\n  is_primary?: boolean;
 }
 
 interface ResumeVersion {
@@ -103,6 +103,14 @@ export function ResumeBuilderPage() {
     await load();
   };
 
+  const downloadResume = async (resume: ResumeRow) => {
+    try {
+      await apiDownload(`/api/resumes/${resume.id}/download`, resume.file_name || 'resume.pdf');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Resume download failed. Please upload the original file again.');
+    }
+  };
+
   const deleteResume = async (id: string) => {
     await apiRequest(`/api/resumes/${id}`, { method: 'DELETE' });
     await load();
@@ -138,6 +146,7 @@ export function ResumeBuilderPage() {
                   <div className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" />
                     <h3 className="font-semibold">{r.file_name}</h3>
+                    {r.is_primary && <Badge variant="success">Primary</Badge>}
                     <Badge variant={(r.ats_score || 0) >= 75 ? 'success' : 'warning'}>
                       Est. ATS Score: {r.ats_score ?? 0}/100
                     </Badge>
@@ -156,6 +165,9 @@ export function ResumeBuilderPage() {
                       <option key={j.id} value={j.id}>{j.company_name} — {j.title}</option>
                     ))}
                   </select>
+                  <Button size="sm" variant="outline" onClick={() => downloadResume(r)}>
+                    <Download className="h-3.5 w-3.5" /> Download
+                  </Button>
                   <Button size="sm" onClick={() => handleTailor(r.id)} disabled={tailoring || !selectedJobId}>
                     <Sparkles className="h-3.5 w-3.5" /> Tailor & Cover Letter
                   </Button>
