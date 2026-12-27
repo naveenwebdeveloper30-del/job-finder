@@ -42,7 +42,7 @@ try {
   if (title !== 'JobPilot browser preflight') throw new Error('Chromium smoke test returned an unexpected page title.');
   console.log('[playwright-prebuild] Chromium headless-shell launch and page smoke test passed.');
 } catch (error) {
-  console.error('[playwright-prebuild] Cache entries:', fs.existsSync(browserCache) ? fs.readdirSync(browserCache) : 'cache directory missing');
+  console.error('[playwright-prebuild] Cache entries:', fs.existsSync(actualBrowserCache) ? fs.readdirSync(actualBrowserCache) : 'cache directory missing');
   throw error;
 } finally {
   await browser?.close().catch(() => {});
