@@ -1,9 +1,11 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { v4 as uuidv4 } from 'uuid';
 import { config } from '../config.js';
 import { dbStore } from '../db/store.js';
+import { getSupabaseAdmin } from '../db/supabase.js';
 import { broadcastToUser, createNotification } from './notificationService.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { generateTailoredResumeAndCoverLetter } from './resumeParser.js';
@@ -432,6 +434,7 @@ export async function startApplicationAgent(input: {
   activeHandles.set(session.id, handle);
 
   void (async () => {
+    let temporaryResumePath: string | null = null;
     try {
       session = await appendLog(session, 'info', `Checking eligibility: ${match.classification} (${match.overall_score}% match).`, 'Eligibility checked', 12);
 
@@ -521,13 +524,28 @@ export async function startApplicationAgent(input: {
       await fillIfPresent('input[name*="location" i], input[name*="city" i]', profileRow?.current_location, 'Location');
       await fillIfPresent('textarea[name*="cover" i]', tailored.coverLetter, 'Cover Letter');
 
-      // Attach verified resume file if portal has <input type="file">
+      // Attach the user's private resume. Cloud objects are downloaded server-side
+      // to a short-lived temp file because Playwright requires a filesystem path.
       const fileInput = handle.page.locator('input[type="file"]').first();
       if ((await fileInput.count()) > 0 && primaryResume?.storage_path) {
-        const resolved = path.resolve(primaryResume.storage_path);
         const safeOwnerSegment = input.userId.replace(/[^a-zA-Z0-9_-]/g, '');
-        if (resolved.includes(`${path.sep}${safeOwnerSegment}${path.sep}`) && fs.existsSync(resolved)) {
-          await fileInput.setInputFiles(resolved);
+        let attachPath: string | null = null;
+        if (path.isAbsolute(primaryResume.storage_path)) {
+          const resolved = path.resolve(primaryResume.storage_path);
+          if (resolved.includes(`${path.sep}${safeOwnerSegment}${path.sep}`) && fs.existsSync(resolved)) {
+            attachPath = resolved;
+          }
+        } else if (primaryResume.storage_path.startsWith(`${safeOwnerSegment}/`)) {
+          const storage = getSupabaseAdmin();
+          if (!storage) throw new Error('Private resume storage is unavailable; cannot attach the resume.');
+          const { data, error } = await storage.storage.from('resumes').download(primaryResume.storage_path);
+          if (error || !data) throw new Error(`Could not retrieve private resume for application: ${error?.message || 'file not found'}`);
+          temporaryResumePath = path.join(os.tmpdir(), `jobpilot-resume-${uuidv4()}${path.extname(primaryResume.file_name) || '.pdf'}`);
+          fs.writeFileSync(temporaryResumePath, Buffer.from(await data.arrayBuffer()));
+          attachPath = temporaryResumePath;
+        }
+        if (attachPath) {
+          await fileInput.setInputFiles(attachPath);
           filledFields.push(`Resume (${primaryResume.file_name})`);
         }
       }
@@ -665,6 +683,7 @@ export async function startApplicationAgent(input: {
         ended_at: new Date().toISOString(),
       });
     } finally {
+      if (temporaryResumePath && fs.existsSync(temporaryResumePath)) fs.unlinkSync(temporaryResumePath);
       await closeHandle(handle);
     }
   })();
