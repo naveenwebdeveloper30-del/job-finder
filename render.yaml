@@ -14,7 +14,7 @@ services:
       - key: PLAYWRIGHT_HEADLESS
         value: "true"
       - key: MAX_BROWSER_SESSIONS
-        value: "2"
+        value: "1"
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

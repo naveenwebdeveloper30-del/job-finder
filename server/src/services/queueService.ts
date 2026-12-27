@@ -10,20 +10,31 @@ export interface QueuedTask {
 }
 
 const recentTasks: QueuedTask[] = [];
-let bullQueueAvailable = false;
 
-export function getQueueStatus(): { engine: 'bullmq' | 'in_process'; redisConfigured: boolean; pendingCount: number; recentTasks: QueuedTask[] } {
+/**
+ * Live browser sessions must stay in the API process because the WebSocket
+ * viewer and Playwright Page handles are process-local. Redis being configured
+ * is not proof that jobs are processed by BullMQ; report the actual engine.
+ */
+export function getQueueStatus(): {
+  engine: 'in_process';
+  durable: false;
+  redisConfigured: boolean;
+  pendingCount: number;
+  recentTasks: QueuedTask[];
+} {
   return {
-    engine: bullQueueAvailable ? 'bullmq' : 'in_process',
+    engine: 'in_process',
+    durable: false,
     redisConfigured: config.redis.isConfigured,
-    pendingCount: recentTasks.filter((t) => t.status === 'queued' || t.status === 'active').length,
+    pendingCount: recentTasks.filter((task) => task.status === 'queued' || task.status === 'active').length,
     recentTasks: recentTasks.slice(0, 20),
   };
 }
 
 /**
- * Enqueues background work. Uses BullMQ when REDIS_URL is configured;
- * otherwise executes via an honest in-process async queue so local dev works without Redis.
+ * Enqueues process-local interactive work. This is intentionally not advertised
+ * as durable: use a registered BullMQ worker before changing the engine status.
  */
 export async function enqueueTask(type: string, handler: () => Promise<void>): Promise<QueuedTask> {
   const task: QueuedTask = {
@@ -49,25 +60,7 @@ export async function enqueueTask(type: string, handler: () => Promise<void>): P
   return task;
 }
 
+/** No queue connection is opened until a real worker implementation is registered. */
 export async function initializeQueue(): Promise<void> {
-  if (!config.redis.isConfigured) {
-    bullQueueAvailable = false;
-    return;
-  }
-  try {
-    // Dynamic check so Redis outage never crashes the API server on startup
-    const mod = await import('ioredis');
-    const RedisCtor = (mod.Redis || mod.default) as unknown as new (url: string, opts: Record<string, unknown>) => {
-      connect(): Promise<void>;
-      ping(): Promise<string>;
-      quit(): Promise<string>;
-    };
-    const client = new RedisCtor(config.redis.url, { lazyConnect: true, maxRetriesPerRequest: 1 });
-    await client.connect();
-    await client.ping();
-    await client.quit();
-    bullQueueAvailable = true;
-  } catch {
-    bullQueueAvailable = false;
-  }
+  // Intentionally process-local for interactive browser sessions.
 }

@@ -38,6 +38,37 @@ interface LiveSessionHandle {
 
 const activeHandles = new Map<string, LiveSessionHandle>();
 
+let browserRuntimeStatus: { available: boolean; error: string | null } = {
+  available: false,
+  error: 'Browser runtime preflight has not run.',
+};
+
+/** Launch Chromium once at startup so missing binaries are visible before a user starts an agent. */
+export async function initializeBrowserRuntime(): Promise<void> {
+  let browser: Browser | null = null;
+  try {
+    const { chromium } = await import('playwright');
+    const executablePath = chromium.executablePath();
+    await fs.promises.access(executablePath, fs.constants.X_OK);
+    browser = await chromium.launch({
+      headless: config.playwright.headless,
+      args: ['--disable-dev-shm-usage'],
+    });
+    browserRuntimeStatus = { available: true, error: null };
+    console.log('Playwright Chromium preflight passed.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown Chromium launch error';
+    browserRuntimeStatus = { available: false, error: message };
+    console.error('Playwright Chromium preflight failed:', message);
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+export function getBrowserRuntimeStatus(): { available: boolean; error: string | null } {
+  return { ...browserRuntimeStatus };
+}
+
 export type BrowserInteraction =
   | { type: 'click'; x: number; y: number }
   | { type: 'type'; text: string }
@@ -333,6 +364,10 @@ export async function startApplicationAgent(input: {
   jobId: string;
   mode?: ApplicationMode;
 }): Promise<AgentSessionRecord> {
+  if (!browserRuntimeStatus.available) {
+    throw new Error(`Live browser is unavailable: ${browserRuntimeStatus.error || 'Chromium preflight did not pass.'}`);
+  }
+
   if (activeHandles.size >= config.playwright.maxSessions) {
     throw new Error(`Maximum concurrent browser sessions (${config.playwright.maxSessions}) reached. Wait for an active session to finish.`);
   }
@@ -449,7 +484,7 @@ export async function startApplicationAgent(input: {
 
       session = await appendLog(session, 'info', 'Launching isolated Playwright Chromium session...', 'Opening browser', 22);
       const { chromium } = await import('playwright');
-      handle.browser = await chromium.launch({ headless: config.playwright.headless });
+      handle.browser = await chromium.launch({ headless: config.playwright.headless, args: ['--disable-dev-shm-usage'] });
       handle.context = await handle.browser.newContext({
         viewport: { width: 1280, height: 800 },
         userAgent: 'JobPilotAI/1.0 (+human-in-the-loop career assistant)',

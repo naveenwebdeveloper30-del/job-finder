@@ -9,6 +9,7 @@ import { initializeQueue } from './services/queueService.js';
 import { startDiscoveryScheduler } from './services/jobDiscovery.js';
 import { isUsingSupabase } from './db/store.js';
 import { getAIStatus } from './services/aiEngine.js';
+import { getBrowserRuntimeStatus, initializeBrowserRuntime } from './services/playwrightAgent.js';
 
 import { authRouter } from './routes/auth.js';
 import { profileRouter } from './routes/profile.js';
@@ -37,6 +38,7 @@ app.get('/api/health', (_req, res) => {
     service: 'JobPilot AI API',
     database: isUsingSupabase() ? 'supabase_postgresql' : 'local_json_dev',
     ai: getAIStatus(),
+    browser: getBrowserRuntimeStatus(),
     uptimeSeconds: Math.round(process.uptime()),
   });
 });
@@ -60,6 +62,7 @@ attachWebSocketServer(wss);
 
 async function bootstrap() {
   await initializeQueue();
+  await initializeBrowserRuntime();
   startDiscoveryScheduler();
   server.listen(config.port, () => {
     const ai = getAIStatus();
