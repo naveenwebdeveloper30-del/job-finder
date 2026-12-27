@@ -19,6 +19,14 @@ import { config } from '../config.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOADS_ROOT = path.resolve(__dirname, '../../uploads');
 
+function hasValidResumeSignature(file: Express.Multer.File): boolean {
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (ext === '.pdf') return file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (ext === '.docx') return file.buffer.length >= 4 && file.buffer[0] === 0x50 && file.buffer[1] === 0x4b;
+  if (ext === '.txt') return !file.buffer.includes(0);
+  return false;
+}
+
 export const resumesRouter = Router();
 resumesRouter.use(requireAuth);
 
@@ -51,7 +59,11 @@ resumesRouter.get('/', async (req, res, next) => {
 resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) => {
   try {
     if (!req.file) {
-      res.status(400).json({ error: 'Please attach a PDF or DOCX file in the "resume" field.' });
+      res.status(400).json({ error: 'Please attach a PDF, DOCX, or TXT file in the "resume" field.' });
+      return;
+    }
+    if (!hasValidResumeSignature(req.file)) {
+      res.status(415).json({ error: 'The uploaded file content does not match a supported PDF, DOCX, or TXT format.' });
       return;
     }
 
