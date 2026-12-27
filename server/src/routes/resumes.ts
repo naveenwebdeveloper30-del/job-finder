@@ -91,7 +91,7 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
     });
 
     // Auto-import newly discovered technical skills if user opts in
-    if (req.body?.importSkills !== 'false') {
+    if (req.body?.importSkills === 'true') {
       for (const name of analysis.technicalSkills.slice(0, 20)) {
         await dbStore.upsert('skills', {
           user_id: req.user!.id,
@@ -181,6 +181,19 @@ resumesRouter.post('/versions/:versionId/approve', async (req, res, next) => {
 
 resumesRouter.delete('/:id', async (req, res, next) => {
   try {
+    const resume = await dbStore.findOne<ResumeRecord & Record<string, unknown>>('resumes', { id: req.params.id, user_id: req.user!.id });
+    if (!resume) {
+      res.status(404).json({ error: 'Resume not found.' });
+      return;
+    }
+    const storage = getSupabaseAdmin();
+    if (storage && resume.storage_path && !path.isAbsolute(resume.storage_path)) {
+      const { error } = await storage.storage.from('resumes').remove([resume.storage_path]);
+      if (error) throw new Error(`Resume storage delete failed: ${error.message}`);
+    } else if (resume.storage_path && path.isAbsolute(resume.storage_path)) {
+      // Clean up legacy local files created by earlier deployments.
+      if (fs.existsSync(resume.storage_path)) fs.unlinkSync(resume.storage_path);
+    }
     await dbStore.remove('resumes', { id: req.params.id, user_id: req.user!.id });
     res.json({ deleted: true });
   } catch (err) {
