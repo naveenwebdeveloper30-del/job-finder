@@ -30,6 +30,8 @@ export function ApplicationsPage() {
     try {
       const data = await apiRequest<{ applications: ApplicationItem[] }>('/api/applications');
       setApps(data.applications);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load applications');
     } finally {
       setLoading(false);
     }
@@ -50,9 +52,13 @@ export function ApplicationsPage() {
   };
 
   const remove = async (id: string) => {
-    await apiRequest(`/api/applications/${id}`, { method: 'DELETE' });
-    setApps((prev) => prev.filter((a) => a.id !== id));
-    toast.success('Application removed');
+    try {
+      await apiRequest(`/api/applications/${id}`, { method: 'DELETE' });
+      setApps((prev) => prev.filter((a) => a.id !== id));
+      toast.success('Application removed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not remove application');
+    }
   };
 
   const shown = filter === 'ALL' ? apps : apps.filter((a) => a.status === filter);
@@ -130,7 +136,7 @@ export function ApplicationsPage() {
                         <a href={a.apply_url} target="_blank" rel="noreferrer">
                           <Button variant="ghost" size="icon"><ExternalLink className="h-4 w-4" /></Button>
                         </a>
-                        <Button variant="ghost" size="icon" onClick={() => remove(a.id)}>
+                        <Button variant="ghost" size="icon" onClick={() => void remove(a.id)}>
                           <Trash2 className="h-4 w-4 text-rose-500" />
                         </Button>
                       </div>
