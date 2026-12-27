@@ -53,7 +53,7 @@ agentRouter.post('/sessions/:id/control', async (req, res, next) => {
   try {
     const parsed = z.object({
       command: z.enum(['resume', 'skip', 'hold', 'cancel']),
-      response: z.record(z.unknown()).optional(),
+      response: z.record(z.string(), z.unknown()).optional(),
     }).parse(req.body);
 
     const result = await controlAgentSession(req.params.id, req.user!.id, parsed.command, parsed.response);
