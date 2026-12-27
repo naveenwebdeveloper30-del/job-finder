@@ -57,6 +57,12 @@ jobsRouter.get('/', async (req, res, next) => {
       })
       .sort((a, b) => b.match.overall_score - a.match.overall_score);
 
+    // Keep the user's latest match explanations and component scores queryable.
+    // The database enforces one row per (user_id, job_id); cache failures do not block job browsing.
+    await Promise.allSettled(enriched.map(({ match }) =>
+      dbStore.upsert('job_matches', match as unknown as Record<string, unknown>, ['user_id', 'job_id'])
+    ));
+
     res.json({ jobs: enriched, total: enriched.length });
   } catch (err) {
     next(err);
