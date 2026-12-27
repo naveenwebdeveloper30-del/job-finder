@@ -122,9 +122,39 @@ export function ProfilePage() {
       toast.error('CGPA must be between 0 and 10');
       return;
     }
-    if (form.percentage !== '' && (Number(form.percentage) < 0 || Number(form.percentage) > 100)) {
+    if (form.percentage !== '' && (!Number.isFinite(Number(form.percentage)) || Number(form.percentage) < 0 || Number(form.percentage) > 100)) {
       toast.error('Percentage must be between 0 and 100');
       return;
+    }
+    const graduationYear = form.graduation_year === '' ? null : Number(form.graduation_year);
+    if (graduationYear !== null && (!Number.isInteger(graduationYear) || graduationYear < 1970 || graduationYear > 2035)) {
+      toast.error('Enter a valid graduation year');
+      return;
+    }
+    const experienceYears = Number(form.years_of_experience);
+    if (!Number.isFinite(experienceYears) || experienceYears < 0 || experienceYears > 60) {
+      toast.error('Years of experience must be between 0 and 60');
+      return;
+    }
+    const backlogs = Number(form.active_backlogs);
+    if (!Number.isInteger(backlogs) || backlogs < 0 || backlogs > 50) {
+      toast.error('Active backlogs must be a whole number from 0 to 50');
+      return;
+    }
+    const noticeDays = form.notice_period_days === '' ? null : Number(form.notice_period_days);
+    if (noticeDays !== null && (!Number.isInteger(noticeDays) || noticeDays < 0 || noticeDays > 365)) {
+      toast.error('Notice period must be between 0 and 365 days');
+      return;
+    }
+    for (const [label, value] of [['GitHub', form.github_url], ['LinkedIn', form.linkedin_url], ['Portfolio', form.portfolio_url]] as const) {
+      if (!value.trim()) continue;
+      try {
+        const parsed = new URL(value.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('Invalid protocol');
+      } catch {
+        toast.error(`${label} URL must be a valid http(s) link`);
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -137,7 +167,7 @@ export function ProfilePage() {
           current_location: form.current_location || null,
           headline: form.headline || null,
           summary: form.summary || null,
-          graduation_year: form.graduation_year ? Number(form.graduation_year) : null,
+          graduation_year: graduationYear,
           cgpa: form.cgpa ? Number(form.cgpa) : null,
           percentage: form.percentage ? Number(form.percentage) : null,
           github_url: form.github_url || null,
@@ -147,10 +177,10 @@ export function ProfilePage() {
           expected_salary_max: maxSalary,
           salary_currency: form.salary_currency.trim().toUpperCase() || 'INR',
           work_mode_preferences: form.work_mode_preferences_csv.split(',').map((s) => s.trim().toLowerCase()).filter((s) => ['remote', 'hybrid', 'onsite'].includes(s)),
-          notice_period_days: form.notice_period_days !== '' ? Number(form.notice_period_days) : null,
+          notice_period_days: noticeDays,
           work_authorization: form.work_authorization || null,
-          years_of_experience: Number(form.years_of_experience) || 0,
-          active_backlogs: Number(form.active_backlogs) || 0,
+          years_of_experience: experienceYears,
+          active_backlogs: backlogs,
           willing_to_relocate: form.willing_to_relocate,
           internship_available: form.internship_available,
           preferred_locations: form.preferred_locations_csv.split(',').map((s) => s.trim()).filter(Boolean),
