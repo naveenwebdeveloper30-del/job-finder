@@ -11,7 +11,8 @@ interface ResumeRow {
   ats_score: number | null;
   ats_feedback: { strengths?: string[]; improvements?: string[]; missingSections?: string[]; disclaimer?: string };
   parsed_data: { technicalSkills?: string[]; softSkills?: string[]; extractedEmail?: string };
-  created_at: string;\n  is_primary?: boolean;
+  created_at: string;
+  is_primary?: boolean;
 }
 
 interface ResumeVersion {
