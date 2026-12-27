@@ -370,6 +370,75 @@ export async function discoverJobsFromPublicSources(options: {
     }
   }
 
+  // 6. Firecrawl Search API — supplemental public job discovery.
+  // Search results are treated as leads; only safe HTTPS URLs are retained.
+  if (config.firecrawl.isConfigured) {
+    try {
+      await respectRateLimit('Firecrawl');
+      sourcesQueried.push('Firecrawl');
+      const searchQuery = [options.query || 'software developer', options.location || 'India', 'jobs careers hiring'].join(' ');
+      const response = await fetch('https://api.firecrawl.dev/v2/search', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.firecrawl.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query: searchQuery, limit: Math.min(limit, 20), scrapeOptions: { formats: ['markdown'] } }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) {
+        errors.push(`Firecrawl returned HTTP ${response.status}`);
+      } else {
+        const payload = await response.json() as {
+          data?: Array<{ title?: string; url?: string; description?: string; markdown?: string }>;
+        };
+        for (const item of (payload.data || [])) {
+          const url = item.url || '';
+          const title = (item.title || '').trim();
+          if (!title || !isSafeHttpUrl(url) || !/https:\/\//i.test(url)) continue;
+          const description = stripHtml(item.markdown || item.description || '').slice(0, 6000);
+          const company = (() => {
+            try { return new URL(url).hostname.replace(/^www\./, '').split('.')[0].replace(/[-_]/g, ' '); }
+            catch { return 'Unknown employer'; }
+          })();
+          if (!matchesQuery(title, company, options.location || '', description)) continue;
+          const scam = analyzeJobScamRisk({ title, companyName: company, description, applyUrl: url });
+          discovered.push({
+            external_id: url,
+            source_name: 'Firecrawl',
+            company_name: company,
+            company_logo: null,
+            company_type: 'other',
+            title: title.slice(0, 240),
+            description,
+            location: options.location || 'See employer listing',
+            work_mode: inferWorkMode(options.location || ''),
+            employment_type: inferEmploymentType(title),
+            experience_level: inferExperienceLevel(title, description),
+            salary_min: null,
+            salary_max: null,
+            salary_currency: null,
+            graduation_batch: inferGraduationBatch(description),
+            skills: extractSkillsFromText(`${title} ${description}`).slice(0, 12),
+            apply_url: url,
+            official_portal: false,
+            ats_platform: 'custom',
+            posted_at: new Date().toISOString(),
+            deadline_at: null,
+            scam_risk_score: scam.score,
+            scam_warnings: [...scam.warnings, 'Aggregated search result — verify employer and vacancy on the destination site.'],
+            is_active: true,
+          });
+          if (discovered.filter(j => j.source_name === 'Firecrawl').length >= limit) break;
+        }
+      }
+    } catch (err) {
+      errors.push(`Firecrawl unavailable: ${err instanceof Error ? err.message : 'network error'}`);
+    }
+  } else {
+    errors.push('Firecrawl skipped: FIRECRAWL_API_KEY is not configured.');
+  }
+
   // Optional strictly-labeled test portal entry for safe Playwright E2E testing (never in production)
   if (options.includeMockPortal && config.playwright.enableMockPortal && config.nodeEnv !== 'production') {
     discovered.push({
