@@ -17,6 +17,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Verify installed Playwright headless shell
+        run: node --input-type=module -e "import('playwright').then(async ({ chromium }) => { const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }); await browser.close(); }).catch((error) => { console.error(error); process.exit(1); })"
       - name: Report dependency vulnerabilities
         run: |
           npm audit --json > npm-audit.json || true
