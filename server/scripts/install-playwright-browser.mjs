@@ -12,7 +12,7 @@ console.log('[playwright-prebuild] Node:', process.version);
 console.log('[playwright-prebuild] HOME:', os.homedir());
 console.log('[playwright-prebuild] Browser cache:', browserCache);
 
-const cliPath = require.resolve('playwright/cli.js');
+const cliPath = path.join(path.dirname(require.resolve('playwright')), 'cli.js');
 const install = spawnSync(process.execPath, [cliPath, 'install', 'chromium', '--only-shell'], {
   cwd: process.cwd(),
   env: process.env,
