@@ -139,7 +139,7 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
     // Demote older records only after the new file and database row are safely stored.
     for (const previous of existing) {
       if (previous.is_primary) {
-        await dbStore.update('resumes', previous.id, { is_primary: false });
+        await dbStore.update('resumes', String(previous.id), { is_primary: false });
       }
     }
 
