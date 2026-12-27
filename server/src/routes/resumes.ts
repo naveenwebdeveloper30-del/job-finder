@@ -127,12 +127,20 @@ resumesRouter.post('/upload', upload.single('resume'), async (req, res, next) =>
       },
       ats_score: analysis.atsScore,
       ats_feedback: analysis.atsFeedback,
-      is_primary: existing.length === 0,
+      is_primary: true,
       });
     } catch (insertError) {
       if (storage) await storage.storage.from('resumes').remove([storagePath]);
       if (localStoragePath && fs.existsSync(localStoragePath)) fs.unlinkSync(localStoragePath);
       throw insertError;
+    }
+
+    // A newly uploaded resume becomes the active primary resume.
+    // Demote older records only after the new file and database row are safely stored.
+    for (const previous of existing) {
+      if (previous.is_primary) {
+        await dbStore.update('resumes', previous.id, { is_primary: false });
+      }
     }
 
     // Auto-import newly discovered technical skills if user opts in
@@ -204,6 +212,60 @@ resumesRouter.post('/:id/import-skills', async (req, res, next) => {
       softCount: softSkills.length,
     });
     res.json({ imported: technicalSkills.length + softSkills.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+resumesRouter.get('/:id/download', async (req, res, next) => {
+  try {
+    const resume = await dbStore.findOne<ResumeRecord & Record<string, unknown>>('resumes', {
+      id: req.params.id,
+      user_id: req.user!.id,
+    });
+    if (!resume) {
+      res.status(404).json({ error: 'Resume not found.' });
+      return;
+    }
+    if (!resume.storage_path) {
+      res.status(410).json({ error: 'This resume has no stored file. Please upload the original PDF or DOCX again.' });
+      return;
+    }
+
+    const filename = path.basename(resume.file_name || 'resume.pdf').replace(/[\\r\\n"]/g, '_');
+    const storage = getSupabaseAdmin();
+    if (path.isAbsolute(resume.storage_path)) {
+      const resolved = path.resolve(resume.storage_path);
+      const relative = path.relative(UPLOADS_ROOT, resolved);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        res.status(403).json({ error: 'Resume file path is outside the private uploads directory.' });
+        return;
+      }
+      if (!fs.existsSync(resolved)) {
+        res.status(410).json({ error: 'This legacy resume file is no longer available on the server. Please upload the original PDF or DOCX again.' });
+        return;
+      }
+      res.download(resolved, filename);
+      return;
+    }
+
+    const safeUserDir = req.user!.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!resume.storage_path.startsWith(`${safeUserDir}/`) || resume.storage_path.includes('..')) {
+      res.status(403).json({ error: 'Resume storage path does not belong to this account.' });
+      return;
+    }
+    if (!storage) {
+      res.status(503).json({ error: 'Private resume storage is temporarily unavailable.' });
+      return;
+    }
+    const { data, error } = await storage.storage.from('resumes').download(resume.storage_path);
+    if (error || !data) {
+      res.status(410).json({ error: 'The stored resume file is missing. Please upload the original PDF or DOCX again.' });
+      return;
+    }
+    res.setHeader('Content-Type', resume.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(Buffer.from(await data.arrayBuffer()));
   } catch (err) {
     next(err);
   }
