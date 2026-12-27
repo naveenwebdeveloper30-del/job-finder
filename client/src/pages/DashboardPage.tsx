@@ -150,6 +150,7 @@ export function DashboardPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{j.title}</p>
                     <p className="truncate text-xs text-muted-foreground">{j.company_name} · {j.location}</p>
+                    {j.match?.explanation && <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{j.match.explanation}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={j.match && j.match.overall_score >= 75 ? 'success' : 'info'}>
