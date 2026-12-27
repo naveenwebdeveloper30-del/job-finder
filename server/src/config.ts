@@ -24,11 +24,13 @@ export const config = {
   },
 
   ai: {
-    provider: (process.env.AI_PROVIDER || 'gemini') as 'gemini' | 'openai' | 'ollama' | 'none',
+    provider: (process.env.AI_PROVIDER || 'gemini') as 'gemini' | 'openai' | 'ollama' | 'openrouter' | 'none',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
     openaiApiKey: process.env.OPENAI_API_KEY || '',
     openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
+    openrouterModel: process.env.OPENROUTER_MODEL || 'openai/gpt-6-astra',
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
     ollamaModel: process.env.OLLAMA_MODEL || 'llama3.2',
   },
