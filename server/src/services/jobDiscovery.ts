@@ -502,28 +502,77 @@ export async function discoverJobsFromPublicSources(options: {
   };
 }
 
+const GLOBAL_SOURCE_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const SCHEDULER_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const PUBLIC_SOURCE_NAMES = new Set(['Arbeitnow', 'Remotive', 'Greenhouse', 'Lever']);
+let globalSourceSyncInFlight = false;
+
+/** Returns true when a public feed has never synced or its last successful sync is stale. */
+export function isSourceSyncDue(
+  lastSyncedAt: string | null | undefined,
+  now = Date.now(),
+  intervalMs = GLOBAL_SOURCE_SYNC_INTERVAL_MS
+): boolean {
+  if (!lastSyncedAt) return true;
+  const lastSynced = new Date(lastSyncedAt).getTime();
+  return !Number.isFinite(lastSynced) || now - lastSynced >= intervalMs;
+}
+
+async function runGlobalSourceSync(): Promise<void> {
+  if (globalSourceSyncInFlight) return;
+  globalSourceSyncInFlight = true;
+  try {
+    const sources = await dbStore.list<{ name: string; last_synced_at?: string | null } & Record<string, unknown>>('job_sources');
+    const publicSources = sources.filter((source) => PUBLIC_SOURCE_NAMES.has(source.name));
+    const syncDue = publicSources.length === 0 || publicSources.some((source) => isSourceSyncDue(source.last_synced_at));
+    if (!syncDue) return;
+
+    console.info('[JobDiscovery] Starting global public-source refresh.');
+    const result = await discoverJobsFromPublicSources({ limitPerSource: 25 });
+    console.info(
+      `[JobDiscovery] Global refresh finished: fetched=${result.fetched}, saved=${result.saved}, sources=${result.sourcesQueried.join(', ') || 'none'}.`
+    );
+    if (result.errors.length > 0) {
+      console.warn('[JobDiscovery] Source refresh warnings:', result.errors);
+    }
+  } catch (err) {
+    console.error('[JobDiscovery] Global source refresh failed:', err);
+  } finally {
+    globalSourceSyncInFlight = false;
+  }
+}
+
 /**
- * Lightweight scheduled discovery runner for active search_preferences.
- * Honors frequency ('daily' | 'weekly') and last_run_at.
+ * Keeps public ATS feeds fresh even when a user has not created a saved search.
+ * User-specific saved searches still honor their daily/weekly/manual schedule.
  */
 export function startDiscoveryScheduler(): void {
-  const CHECK_INTERVAL_MS = 60 * 60 * 1000; // Hourly check
-  setInterval(async () => {
-    try {
-      const prefs = await dbStore.list<SearchPreferenceRecord & Record<string, unknown>>('search_preferences', { is_active: true });
-      const now = Date.now();
-      for (const p of prefs) {
-        if (p.frequency === 'manual') continue;
-        const interval = p.frequency === 'weekly' ? 7 * 86400000 : 86400000;
-        const last = p.last_run_at ? new Date(p.last_run_at).getTime() : 0;
-        if (now - last < interval) continue;
-        const roleQuery = p.roles[0] || '';
-        const locQuery = p.locations[0] || '';
-        await discoverJobsFromPublicSources({ query: roleQuery, location: locQuery, limitPerSource: 15 });
-        await dbStore.update('search_preferences', p.id, { last_run_at: new Date().toISOString() });
+  void runGlobalSourceSync();
+
+  setInterval(() => {
+    void runGlobalSourceSync();
+    void runSavedSearchSync();
+  }, SCHEDULER_CHECK_INTERVAL_MS).unref();
+}
+
+async function runSavedSearchSync(): Promise<void> {
+  try {
+    const prefs = await dbStore.list<SearchPreferenceRecord & Record<string, unknown>>('search_preferences', { is_active: true });
+    const now = Date.now();
+    for (const p of prefs) {
+      if (p.frequency === 'manual') continue;
+      const interval = p.frequency === 'weekly' ? 7 * 86400000 : 86400000;
+      const last = p.last_run_at ? new Date(p.last_run_at).getTime() : 0;
+      if (now - last < interval) continue;
+      const roleQuery = p.roles[0] || '';
+      const locQuery = p.locations[0] || '';
+      const result = await discoverJobsFromPublicSources({ query: roleQuery, location: locQuery, limitPerSource: 15 });
+      if (result.errors.length > 0) {
+        console.warn(`[JobDiscovery] Saved search ${p.id} completed with warnings:`, result.errors);
       }
-    } catch {
-      // Keep scheduler alive
+      await dbStore.update('search_preferences', p.id, { last_run_at: new Date().toISOString() });
     }
-  }, CHECK_INTERVAL_MS).unref();
+  } catch (err) {
+    console.error('[JobDiscovery] Saved-search scheduler failed:', err);
+  }
 }
