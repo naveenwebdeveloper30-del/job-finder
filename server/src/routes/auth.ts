@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbStore } from '../db/store.js';
 import { getSupabaseAdmin } from '../db/supabase.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getAIStatus } from '../services/aiEngine.js';
+import { generateAIText, getAIStatus } from '../services/aiEngine.js';
 import { getQueueStatus } from '../services/queueService.js';
 import { config } from '../config.js';
 
@@ -17,6 +17,26 @@ authRouter.get('/status', (_req, res) => {
     gmailConfigured: config.google.isConfigured,
     mockPortalEnabled: config.playwright.enableMockPortal,
   });
+});
+
+authRouter.post('/ai-test', requireAuth, async (_req, res) => {
+  const before = getAIStatus();
+  if (!before.configured) {
+    res.status(503).json({ error: 'AI provider is not configured.', ai: before });
+    return;
+  }
+
+  const reply = await generateAIText({
+    systemPrompt: 'You are testing a job-search assistant connection. Reply with the exact words: JobPilot AI connection successful.',
+    userPrompt: 'Reply with: JobPilot AI connection successful.',
+    maxTokens: 24,
+  });
+  const after = getAIStatus();
+  if (!reply) {
+    res.status(502).json({ error: 'The configured AI provider did not return a valid response.', ai: after });
+    return;
+  }
+  res.json({ ok: true, provider: after.provider, model: after.model, ai: after, reply });
 });
 
 authRouter.get('/me', requireAuth, async (req, res, next) => {
