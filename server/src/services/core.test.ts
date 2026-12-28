@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
-import { isSourceSyncDue } from './jobDiscovery.js';
+import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
 import { classifyJobEmail } from './emailSync.js';
@@ -202,5 +202,23 @@ describe('job discovery scheduler', () => {
 
   it('treats invalid timestamps as stale', () => {
     expect(isSourceSyncDue('not-a-date', now)).toBe(true);
+  });
+});
+
+
+describe('Firecrawl v2 search response parsing', () => {
+  it('reads web results from the v2 data.web response shape', () => {
+    const results = extractFirecrawlWebResults({
+      success: true,
+      data: { web: [{ title: 'Engineer', url: 'https://example.com/job', description: 'Role' }] },
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0].title).toBe('Engineer');
+  });
+
+  it('supports a direct web array and ignores non-array payloads', () => {
+    expect(extractFirecrawlWebResults({ web: [{ title: 'Direct result' }] })).toHaveLength(1);
+    expect(extractFirecrawlWebResults({ data: { web: { title: 'not an array' } } })).toHaveLength(0);
+    expect(extractFirecrawlWebResults(null)).toHaveLength(0);
   });
 });
