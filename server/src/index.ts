@@ -63,7 +63,7 @@ attachWebSocketServer(wss);
 async function bootstrap() {
   await initializeQueue();
   await initializeBrowserRuntime();
-  startDiscoveryScheduler();
+  if (config.nodeEnv !== 'test') startDiscoveryScheduler();
   server.listen(config.port, () => {
     const ai = getAIStatus();
     console.log(`\n🚀 JobPilot AI server listening on http://localhost:${config.port}`);
