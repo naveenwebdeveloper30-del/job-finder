@@ -46,6 +46,87 @@ function inferGraduationBatch(text: string): string[] {
   return Array.from(new Set(matches)).slice(0, 4);
 }
 
+export interface AshbyPublicJob {
+  id: string;
+  title: string;
+  department?: string;
+  team?: string;
+  employmentType?: string;
+  location?: string;
+  secondaryLocations?: Array<{ location?: string }>;
+  isListed?: boolean;
+  isRemote?: boolean;
+  workplaceType?: string;
+  publishedAt?: string;
+  jobUrl?: string;
+  applyUrl?: string;
+  descriptionPlain?: string;
+  descriptionHtml?: string;
+}
+
+export interface AshbyBoard {
+  slug: string;
+  name: string;
+  companyType: JobRecord['company_type'];
+}
+
+/** Normalize one official Ashby public posting; never expose unlisted or unsafe links. */
+export function mapAshbyPublicJob(
+  board: AshbyBoard,
+  job: AshbyPublicJob
+): Omit<JobRecord, 'id' | 'created_at' | 'updated_at'> | null {
+  if (!job.id || !job.title?.trim() || job.isListed === false) return null;
+  const applyUrl = job.applyUrl || job.jobUrl || '';
+  if (!isSafeHttpUrl(applyUrl) || !/^https:\/\//i.test(applyUrl)) return null;
+
+  const location = [
+    job.location,
+    ...(job.secondaryLocations || []).map((item) => item.location || ''),
+  ].filter(Boolean).join(' · ') || 'Unspecified';
+  const description = stripHtml(job.descriptionPlain || job.descriptionHtml || '').slice(0, 6000);
+  const workplace = (job.workplaceType || '').toLowerCase();
+  const workMode: JobRecord['work_mode'] = workplace.includes('hybrid')
+    ? 'hybrid'
+    : inferWorkMode(location, job.isRemote || workplace.includes('remote'));
+  const parsedDate = job.publishedAt ? new Date(job.publishedAt) : null;
+  const postedAt = parsedDate && Number.isFinite(parsedDate.getTime())
+    ? parsedDate.toISOString()
+    : new Date().toISOString();
+  const scam = analyzeJobScamRisk({
+    title: job.title,
+    companyName: board.name,
+    description,
+    applyUrl,
+  });
+
+  return {
+    external_id: `ashby-${board.slug}-${job.id}`,
+    source_name: 'Ashby',
+    company_name: board.name,
+    company_logo: null,
+    company_type: board.companyType,
+    title: job.title.trim(),
+    description,
+    location,
+    work_mode: workMode,
+    employment_type: inferEmploymentType(job.title, job.employmentType),
+    experience_level: inferExperienceLevel(job.title, description),
+    salary_min: null,
+    salary_max: null,
+    salary_currency: null,
+    graduation_batch: inferGraduationBatch(description),
+    skills: extractSkillsFromText(`${job.title} ${description} ${job.department || ''} ${job.team || ''}`).slice(0, 12),
+    apply_url: applyUrl,
+    official_portal: true,
+    ats_platform: 'ashby',
+    posted_at: postedAt,
+    deadline_at: null,
+    scam_risk_score: scam.score,
+    scam_warnings: scam.warnings,
+    is_active: true,
+  };
+}
+
 const lastFetchBySource = new Map<string, number>();
 
 async function markSourceSynced(sourceName: string): Promise<void> {
@@ -344,7 +425,56 @@ export async function discoverJobsFromPublicSources(options: {
     }
   }
 
-  // 5. SmartRecruiters public read-only postings API
+    // 5. Ashby public read-only job-board API (one unauthenticated feed per organization).
+  // Ashby requires the public job-board slug; override the small verified default list
+  // with ASHBY_JOB_BOARDS="slug:Company,slug2:Company Two" when adding organizations.
+  const configuredAshbyBoards = (process.env.ASHBY_JOB_BOARDS || 'openai:OpenAI,linear:Linear,notion:Notion')
+    .split(',')
+    .map((entry) => {
+      const [slug, ...nameParts] = entry.trim().split(':');
+      const cleanSlug = slug?.trim();
+      return cleanSlug ? {
+        slug: cleanSlug,
+        name: nameParts.join(':').trim() || cleanSlug,
+        companyType: 'startup' as JobRecord['company_type'],
+      } : null;
+    })
+    .filter((board): board is AshbyBoard => board !== null);
+  let ashbySyncSucceeded = false;
+  let ashbySaved = 0;
+  if (configuredAshbyBoards.length > 0) {
+    sourcesQueried.push('Ashby');
+  }
+  for (const board of configuredAshbyBoards) {
+    if (ashbySaved >= limit) break;
+    try {
+      await respectRateLimit(`Ashby:${board.slug}`);
+      const url = `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board.slug)}?includeCompensation=true`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'JobPilotAI/1.0 (official public Ashby job discovery)' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) {
+        errors.push(`Ashby (${board.slug}) returned HTTP ${res.status}`);
+        continue;
+      }
+      const payload = await res.json() as { jobs?: AshbyPublicJob[] };
+      ashbySyncSucceeded = true;
+      const items = Array.isArray(payload.jobs) ? payload.jobs : [];
+      for (const item of items) {
+        const mapped = mapAshbyPublicJob(board, item);
+        if (!mapped || !matchesQuery(mapped.title, board.name, mapped.location, `${item.department || ''} ${item.team || ''}`)) continue;
+        discovered.push(mapped);
+        ashbySaved += 1;
+        if (ashbySaved >= limit) break;
+      }
+    } catch (err) {
+      errors.push(`Ashby (${board.slug}) unavailable: ${err instanceof Error ? err.message : 'network error'}`);
+    }
+  }
+  if (ashbySyncSucceeded) await markSourceSynced('Ashby');
+
+  // 6. SmartRecruiters public read-only postings API
   const srCompanies = [{ id: 'Cisco', name: 'Cisco' }, { id: 'BoschGroup', name: 'Bosch' }];
   for (const company of srCompanies) {
     try {
@@ -528,7 +658,7 @@ export async function discoverJobsFromPublicSources(options: {
 
 const GLOBAL_SOURCE_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SCHEDULER_CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const PUBLIC_SOURCE_NAMES = new Set(['Arbeitnow', 'Remotive', 'Greenhouse', 'Lever']);
+const PUBLIC_SOURCE_NAMES = new Set(['Arbeitnow', 'Remotive', 'Greenhouse', 'Lever', 'Ashby']);
 let globalSourceSyncInFlight = false;
 
 /** Returns true when a public feed has never synced or its last successful sync is stale. */
