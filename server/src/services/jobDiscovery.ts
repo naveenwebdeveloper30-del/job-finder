@@ -54,6 +54,31 @@ async function markSourceSynced(sourceName: string): Promise<void> {
   await dbStore.update('job_sources', String(source.id), { last_synced_at: new Date().toISOString() });
 }
 
+export interface FirecrawlSearchResult {
+  title?: string;
+  url?: string;
+  description?: string;
+  markdown?: string;
+}
+
+/**
+ * Firecrawl v2 groups search results by source type:
+ * { success: true, data: { web: [...] } }.
+ * Accept the direct SDK shape and the older flat-array shape defensively.
+ */
+export function extractFirecrawlWebResults(payload: unknown): FirecrawlSearchResult[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const root = payload as Record<string, unknown>;
+  const data = root.data && typeof root.data === 'object'
+    ? root.data as Record<string, unknown>
+    : null;
+  const candidates = [data?.web, root.web, root.data];
+  const results = candidates.find(Array.isArray);
+  return Array.isArray(results)
+    ? results.filter((item): item is FirecrawlSearchResult => Boolean(item) && typeof item === 'object')
+    : [];
+}
+
 async function respectRateLimit(source: string): Promise<void> {
   const last = lastFetchBySource.get(source) || 0;
   const elapsed = Date.now() - last;
@@ -395,10 +420,9 @@ export async function discoverJobsFromPublicSources(options: {
       if (!response.ok) {
         errors.push(`Firecrawl returned HTTP ${response.status}`);
       } else {
-        const payload = await response.json() as {
-          data?: Array<{ title?: string; url?: string; description?: string; markdown?: string }>;
-        };
-        for (const item of (payload.data || [])) {
+        const payload: unknown = await response.json();
+        const searchResults = extractFirecrawlWebResults(payload);
+        for (const item of searchResults) {
           const url = item.url || '';
           const title = (item.title || '').trim();
           if (!title || !isSafeHttpUrl(url) || !/https:\/\//i.test(url)) continue;
