@@ -81,6 +81,54 @@ export type BrowserInteraction =
   | { type: 'navigate'; action: 'back' | 'forward' | 'reload' }
   | { type: 'screenshot' };
 
+/** True when a persisted browser session cannot be resumed after this process starts. */
+export function isInterruptedSessionStatus(status: AgentSessionRecord['status']): boolean {
+  return status === 'running'
+    || status === 'paused_verification'
+    || status === 'paused_approval'
+    || status === 'paused_user';
+}
+
+/**
+ * Browser/Page handles are process-local. Reconcile sessions left active by a
+ * previous Render instance before accepting new sessions, without inventing
+ * application success or resubmitting to any employer portal.
+ */
+export async function recoverInterruptedSessionsAtStartup(): Promise<number> {
+  const sessions = await dbStore.list<AgentSessionRecord & Record<string, unknown>>('agent_sessions');
+  const interrupted = sessions.filter((session) => isInterruptedSessionStatus(session.status));
+  let recovered = 0;
+
+  for (const session of interrupted) {
+    const now = new Date().toISOString();
+    const message = 'Browser session was interrupted by a server restart. Review the official portal before retrying; submission status was not verified.';
+    await appendLog(session, 'error', message, 'Interrupted', session.progress, {
+      status: 'failed',
+      ended_at: now,
+    });
+
+    if (session.application_id) {
+      const application = await dbStore.findOne<ApplicationRecord & Record<string, unknown>>(
+        'applications',
+        { id: session.application_id, user_id: session.user_id }
+      );
+      if (application && ['In Progress', 'Verification Required', 'Pending Approval'].includes(application.status)) {
+        await dbStore.update('applications', application.id, {
+          status: 'Pending Approval',
+          failure_reason: message,
+          next_action: 'Review the official career portal to verify whether it received the application before retrying.',
+        });
+      }
+    }
+    recovered += 1;
+  }
+
+  if (recovered > 0) {
+    console.warn(`[AgentRecovery] Reconciled ${recovered} interrupted browser session(s) after restart.`);
+  }
+  return recovered;
+}
+
 export function getActiveSessionCount(): number {
   return activeHandles.size;
 }
