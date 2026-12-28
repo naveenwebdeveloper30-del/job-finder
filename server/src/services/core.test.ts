@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
-import { buildOpenRouterRequest } from './aiEngine.js';
-import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
+import { buildOpenAIRequest, buildOpenRouterRequest } from './aiEngine.js';
 import { isDuplicateApplicationStatus, isInterruptedSessionStatus, isUserOwnedResumePath } from './playwrightAgent.js';
+import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
 import { classifyJobEmail } from './emailSync.js';
@@ -227,7 +227,7 @@ describe('Firecrawl v2 search response parsing', () => {
 
 
 describe('OpenRouter GPT Astra request payload', () => {
-  it('omits unsupported temperature and keeps chat messages', () => {
+  it('omits unsupported temperature for OpenRouter GPT Astra and keeps chat messages', () => {
     const payload = buildOpenRouterRequest('openai/gpt-6-astra', {
       systemPrompt: 'You are a career assistant.',
       userPrompt: 'Write a short cover letter.',
@@ -238,6 +238,21 @@ describe('OpenRouter GPT Astra request payload', () => {
     expect(payload.max_tokens).toBe(300);
     expect(payload.messages).toHaveLength(2);
     expect('temperature' in payload).toBe(false);
+  });
+});
+
+
+describe('OpenAI request payload', () => {
+  it('preserves temperature for OpenAI chat completions', () => {
+    const payload = buildOpenAIRequest('gpt-4o-mini', {
+      systemPrompt: 'You are a career assistant.',
+      userPrompt: 'Write a short cover letter.',
+      temperature: 0.2,
+      maxTokens: 300,
+    });
+    expect(payload.model).toBe('gpt-4o-mini');
+    expect(payload.temperature).toBe(0.2);
+    expect(payload.max_tokens).toBe(300);
   });
 });
 
