@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
 import { buildOpenAIRequest, buildOpenRouterRequest } from './aiEngine.js';
+import { isDuplicateApplicationStatus, isInterruptedSessionStatus, isUserOwnedResumePath } from './playwrightAgent.js';
 import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
@@ -252,5 +253,48 @@ describe('OpenAI request payload', () => {
     expect(payload.model).toBe('gpt-4o-mini');
     expect(payload.temperature).toBe(0.2);
     expect(payload.max_tokens).toBe(300);
+  });
+});
+
+
+describe('agent session restart recovery', () => {
+  it('recognizes sessions whose browser handles cannot survive a process restart', () => {
+    expect(isInterruptedSessionStatus('running')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_user')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_approval')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_verification')).toBe(true);
+  });
+
+  it('keeps terminal sessions unchanged', () => {
+    expect(isInterruptedSessionStatus('completed')).toBe(false);
+    expect(isInterruptedSessionStatus('failed')).toBe(false);
+    expect(isInterruptedSessionStatus('cancelled')).toBe(false);
+    expect(isInterruptedSessionStatus('skipped')).toBe(false);
+    expect(isInterruptedSessionStatus('idle')).toBe(false);
+  });
+});
+
+
+describe('Live Agent application safety gates', () => {
+  it('requires a resume path owned by the current user', () => {
+    expect(isUserOwnedResumePath('user-1/resume.pdf', 'user-1')).toBe(true);
+    expect(isUserOwnedResumePath('user-2/resume.pdf', 'user-1')).toBe(false);
+    expect(isUserOwnedResumePath('user-1/../user-2/resume.pdf', 'user-1')).toBe(false);
+    expect(isUserOwnedResumePath(null, 'user-1')).toBe(false);
+  });
+
+  it('requires legacy local resume files to exist within the user path', () => {
+    expect(isUserOwnedResumePath('/tmp/uploads/user-1/resume.pdf', 'user-1', () => true)).toBe(true);
+    expect(isUserOwnedResumePath('/tmp/uploads/user-1/resume.pdf', 'user-1', () => false)).toBe(false);
+    expect(isUserOwnedResumePath('/tmp/uploads/user-2/resume.pdf', 'user-1', () => true)).toBe(false);
+  });
+
+  it('blocks retry while an earlier application is unresolved or already submitted', () => {
+    expect(isDuplicateApplicationStatus('In Progress')).toBe(true);
+    expect(isDuplicateApplicationStatus('Verification Required')).toBe(true);
+    expect(isDuplicateApplicationStatus('Pending Approval')).toBe(true);
+    expect(isDuplicateApplicationStatus('Applied')).toBe(true);
+    expect(isDuplicateApplicationStatus('Saved')).toBe(false);
+    expect(isDuplicateApplicationStatus('Failed')).toBe(false);
   });
 });
