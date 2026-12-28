@@ -436,7 +436,7 @@ export async function discoverJobsFromPublicSources(options: {
       return cleanSlug ? {
         slug: cleanSlug,
         name: nameParts.join(':').trim() || cleanSlug,
-        companyType: 'startup' as const,
+        companyType: 'startup' as JobRecord['company_type'],
       } : null;
     })
     .filter((board): board is AshbyBoard => board !== null);
