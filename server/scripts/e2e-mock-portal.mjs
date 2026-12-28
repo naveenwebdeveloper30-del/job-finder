@@ -13,12 +13,10 @@ async function run() {
     'utf8'
   );
 
-  const fallbackPaths = [
-    '/Users/kotanaveen/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell',
-    '/Users/kotanaveen/Library/Caches/ms-playwright/chromium-1259/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-  ];
-  const executablePath = fallbackPaths.find((p) => fs.existsSync(p));
-  const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
 
@@ -56,5 +54,5 @@ async function run() {
 
 run().catch((err) => {
   console.error('E2E FAILED:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });
