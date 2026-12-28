@@ -81,6 +81,42 @@ export type BrowserInteraction =
   | { type: 'navigate'; action: 'back' | 'forward' | 'reload' }
   | { type: 'screenshot' };
 
+/** Ensure a resume path is owned by the current user and still exists locally or in their private object namespace. */
+export function isUserOwnedResumePath(
+  storagePath: string | null | undefined,
+  userId: string,
+  localFileExists: (filePath: string) => boolean = fs.existsSync
+): boolean {
+  if (!storagePath || !userId) return false;
+  const safeOwnerSegment = userId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeOwnerSegment || storagePath.includes('\\')) return false;
+
+  if (path.isAbsolute(storagePath)) {
+    const resolved = path.resolve(storagePath);
+    return resolved.includes(`${path.sep}${safeOwnerSegment}${path.sep}`) && localFileExists(resolved);
+  }
+
+  const segments = storagePath.split('/');
+  return segments[0] === safeOwnerSegment
+    && segments.length >= 2
+    && segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
+}
+
+/** Block duplicate submissions while the previous attempt is unresolved. */
+export function isDuplicateApplicationStatus(status: ApplicationRecord['status']): boolean {
+  const blockingStatuses: ApplicationRecord['status'][] = [
+    'In Progress',
+    'Verification Required',
+    'Pending Approval',
+    'Applied',
+    'Assessment Received',
+    'Interview Scheduled',
+    'Shortlisted',
+    'Offer Received',
+  ];
+  return blockingStatuses.includes(status);
+}
+
 /** True when a persisted browser session cannot be resumed after this process starts. */
 export function isInterruptedSessionStatus(status: AgentSessionRecord['status']): boolean {
   return status === 'running'
@@ -445,6 +481,18 @@ export async function startApplicationAgent(input: {
   const profileRow = await dbStore.findOne<CandidateProfile & Record<string, unknown>>('candidate_profiles', { user_id: input.userId });
   const skills = await dbStore.list<SkillItem & Record<string, unknown>>('skills', { user_id: input.userId });
   const resumes = await dbStore.list<ResumeRecord & Record<string, unknown>>('resumes', { user_id: input.userId }, { column: 'created_at', ascending: false });
+  const primaryResume = resumes.find((resume) => resume.is_primary) || resumes[0];
+  if (!isUserOwnedResumePath(primaryResume?.storage_path, input.userId)) {
+    throw new Error('No retrievable resume file is available. Upload your original PDF or DOCX again before starting an application.');
+  }
+  if (!path.isAbsolute(primaryResume!.storage_path!)) {
+    const storage = getSupabaseAdmin();
+    if (!storage) throw new Error('Private resume storage is unavailable. Please upload your resume again.');
+    const { data, error } = await storage.storage.from('resumes').download(primaryResume!.storage_path!);
+    if (error || !data) {
+      throw new Error('Your saved resume file is missing from private storage. Upload your original PDF or DOCX again before applying.');
+    }
+  }
   const screeningAnswers = await dbStore.list<ScreeningAnswerRecord & Record<string, unknown>>('screening_answers', { user_id: input.userId });
 
   const mode: ApplicationMode = input.mode || userProfile?.application_mode || 'semi_auto';
@@ -454,7 +502,7 @@ export async function startApplicationAgent(input: {
     user_id: input.userId,
     job_id: job.id,
   });
-  if (existingApp && ['Applied', 'Assessment Received', 'Interview Scheduled', 'Shortlisted', 'Offer Received'].includes(existingApp.status)) {
+  if (existingApp && isDuplicateApplicationStatus(existingApp.status)) {
     throw new Error(`Duplicate application prevented: you already have status "${existingApp.status}" for ${job.company_name} — ${job.title}.`);
   }
 
@@ -525,7 +573,6 @@ export async function startApplicationAgent(input: {
     try {
       session = await appendLog(session, 'info', `Checking eligibility: ${match.classification} (${match.overall_score}% match).`, 'Eligibility checked', 12);
 
-      const primaryResume = resumes.find((r) => r.is_primary) || resumes[0];
       const tailored = await generateTailoredResumeAndCoverLetter({
         profile: profileRow,
         skills,
