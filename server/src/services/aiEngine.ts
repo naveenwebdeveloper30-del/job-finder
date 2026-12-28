@@ -48,7 +48,7 @@ export function getAIStatus(): AIStatus {
 }
 
 /**
- * Calls the configured LLM provider (Gemini, OpenAI, or Ollama).
+ * Calls the configured LLM provider (Gemini, OpenAI, OpenRouter, or Ollama).
  * Returns null when no API key is configured so callers fall back honestly to deterministic logic.
  */
 export async function generateAIText(opts: AIRequestOptions): Promise<string | null> {
