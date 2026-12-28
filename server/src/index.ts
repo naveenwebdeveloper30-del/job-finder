@@ -9,7 +9,7 @@ import { initializeQueue } from './services/queueService.js';
 import { startDiscoveryScheduler } from './services/jobDiscovery.js';
 import { isUsingSupabase } from './db/store.js';
 import { getAIStatus } from './services/aiEngine.js';
-import { getBrowserRuntimeStatus, initializeBrowserRuntime } from './services/playwrightAgent.js';
+import { getBrowserRuntimeStatus, initializeBrowserRuntime, recoverInterruptedSessionsAtStartup } from './services/playwrightAgent.js';
 
 import { authRouter } from './routes/auth.js';
 import { profileRouter } from './routes/profile.js';
@@ -62,6 +62,11 @@ attachWebSocketServer(wss);
 
 async function bootstrap() {
   await initializeQueue();
+  try {
+    await recoverInterruptedSessionsAtStartup();
+  } catch (err) {
+    console.error('[AgentRecovery] Could not reconcile previous browser sessions:', err);
+  }
   await initializeBrowserRuntime();
   if (config.nodeEnv !== 'test') startDiscoveryScheduler();
   server.listen(config.port, () => {
