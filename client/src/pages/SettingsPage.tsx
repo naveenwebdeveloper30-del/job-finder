@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, Trash2, ShieldCheck } from 'lucide-react';
+import { Download, Trash2, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiDownload, apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -10,7 +10,8 @@ export function SettingsPage() {
   const { user, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [consent, setConsent] = useState(Boolean(user?.privacy_consent));
-  const [sysStatus, setSysStatus] = useState<{ supabaseConfigured: boolean; ai: { provider: string; model: string; configured: boolean }; queue: string } | null>(null);
+  const [sysStatus, setSysStatus] = useState<{ supabaseConfigured: boolean; ai: { provider: string; model: string; configured: boolean; lastRequestStatus?: 'not_tested' | 'success' | 'failed'; lastErrorCode?: string | null }; queue: string } | null>(null);
+  const [aiTestLoading, setAiTestLoading] = useState(false);
 
   useEffect(() => {
     apiRequest<typeof sysStatus>('/api/auth/status').then(setSysStatus).catch(() => {});
@@ -23,6 +24,24 @@ export function SettingsPage() {
     });
     await refreshProfile();
     toast.success('Privacy consent updated');
+  };
+
+  const testAIConnection = async () => {
+    setAiTestLoading(true);
+    try {
+      const result = await apiRequest<{ ok: boolean; provider: string; model: string; ai: NonNullable<typeof sysStatus>['ai'] }>('/api/auth/ai-test', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setSysStatus((current) => current ? { ...current, ai: result.ai } : current);
+      toast.success(`AI connected: ${result.model}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'AI connection test failed';
+      apiRequest<typeof sysStatus>('/api/auth/status').then(setSysStatus).catch(() => {});
+      toast.error(message);
+    } finally {
+      setAiTestLoading(false);
+    }
   };
 
   const deleteAccount = async () => {
@@ -50,6 +69,24 @@ export function SettingsPage() {
             AI Engine: {sysStatus?.ai.provider} ({sysStatus?.ai.model})
           </Badge>
           <Badge variant="info">Queue: {sysStatus?.queue || 'in_process'}</Badge>
+        </div>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">AI Provider Connection</h2>
+            <p className="text-xs text-muted-foreground">Send one short live request to verify the configured model. This uses your provider quota.</p>
+          </div>
+          <Button onClick={testAIConnection} disabled={!sysStatus?.ai.configured || aiTestLoading}>
+            <Sparkles className="h-4 w-4" /> {aiTestLoading ? 'Testing…' : 'Test AI Connection'}
+          </Button>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <Badge variant={sysStatus?.ai.lastRequestStatus === 'success' ? 'success' : sysStatus?.ai.lastRequestStatus === 'failed' ? 'warning' : 'secondary'}>
+            Last request: {sysStatus?.ai.lastRequestStatus || 'not tested'}
+          </Badge>
+          {sysStatus?.ai.lastErrorCode && <Badge variant="warning">Error: {sysStatus.ai.lastErrorCode}</Badge>}
         </div>
       </Card>
 
