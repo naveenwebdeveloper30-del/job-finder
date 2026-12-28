@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
+import { buildOpenRouterRequest } from './aiEngine.js';
 import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
@@ -220,5 +221,21 @@ describe('Firecrawl v2 search response parsing', () => {
     expect(extractFirecrawlWebResults({ web: [{ title: 'Direct result' }] })).toHaveLength(1);
     expect(extractFirecrawlWebResults({ data: { web: { title: 'not an array' } } })).toHaveLength(0);
     expect(extractFirecrawlWebResults(null)).toHaveLength(0);
+  });
+});
+
+
+describe('OpenRouter GPT Astra request payload', () => {
+  it('omits unsupported temperature and keeps chat messages', () => {
+    const payload = buildOpenRouterRequest('openai/gpt-6-astra', {
+      systemPrompt: 'You are a career assistant.',
+      userPrompt: 'Write a short cover letter.',
+      temperature: 0.2,
+      maxTokens: 300,
+    });
+    expect(payload.model).toBe('openai/gpt-6-astra');
+    expect(payload.max_tokens).toBe(300);
+    expect(payload.messages).toHaveLength(2);
+    expect('temperature' in payload).toBe(false);
   });
 });
