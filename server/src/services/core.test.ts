@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzeJobScamRisk } from './scamDetector.js';
 import { buildOpenRouterRequest } from './aiEngine.js';
 import { extractFirecrawlWebResults, isSourceSyncDue } from './jobDiscovery.js';
+import { isInterruptedSessionStatus } from './playwrightAgent.js';
 import { evaluateJobMatch } from './eligibilityEngine.js';
 import { analyzeResumeText } from './resumeParser.js';
 import { classifyJobEmail } from './emailSync.js';
@@ -237,5 +238,23 @@ describe('OpenRouter GPT Astra request payload', () => {
     expect(payload.max_tokens).toBe(300);
     expect(payload.messages).toHaveLength(2);
     expect('temperature' in payload).toBe(false);
+  });
+});
+
+
+describe('agent session restart recovery', () => {
+  it('recognizes sessions whose browser handles cannot survive a process restart', () => {
+    expect(isInterruptedSessionStatus('running')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_user')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_approval')).toBe(true);
+    expect(isInterruptedSessionStatus('paused_verification')).toBe(true);
+  });
+
+  it('keeps terminal sessions unchanged', () => {
+    expect(isInterruptedSessionStatus('completed')).toBe(false);
+    expect(isInterruptedSessionStatus('failed')).toBe(false);
+    expect(isInterruptedSessionStatus('cancelled')).toBe(false);
+    expect(isInterruptedSessionStatus('skipped')).toBe(false);
+    expect(isInterruptedSessionStatus('idle')).toBe(false);
   });
 });
