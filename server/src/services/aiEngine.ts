@@ -18,6 +18,18 @@ export interface AIStatus {
 let lastRequestStatus: AIStatus['lastRequestStatus'] = 'not_tested';
 let lastErrorCode: string | null = null;
 
+export function buildOpenAIRequest(model: string, opts: AIRequestOptions) {
+  return {
+    model,
+    temperature: opts.temperature ?? 0.3,
+    max_tokens: opts.maxTokens ?? 1200,
+    messages: [
+      { role: 'system' as const, content: opts.systemPrompt },
+      { role: 'user' as const, content: opts.userPrompt },
+    ],
+  };
+}
+
 export function buildOpenRouterRequest(model: string, opts: AIRequestOptions) {
   // GPT Astra currently does not accept temperature; omitting it is also safe
   // for other OpenRouter models and avoids provider-specific parameter errors.
@@ -87,7 +99,7 @@ export async function generateAIText(opts: AIRequestOptions): Promise<string | n
           'Content-Type': 'application/json',
           Authorization: `Bearer ${config.ai.openaiApiKey}`,
         },
-        body: JSON.stringify(buildOpenRouterRequest(status.model, opts)),
+        body: JSON.stringify(buildOpenAIRequest(status.model, opts)),
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) return markFailure(`HTTP_${res.status}`);
@@ -106,15 +118,7 @@ export async function generateAIText(opts: AIRequestOptions): Promise<string | n
           'HTTP-Referer': config.clientUrl,
           'X-Title': 'JobPilot AI',
         },
-        body: JSON.stringify({
-          model: status.model,
-          temperature: opts.temperature ?? 0.3,
-          max_tokens: opts.maxTokens ?? 1200,
-          messages: [
-            { role: 'system', content: opts.systemPrompt },
-            { role: 'user', content: opts.userPrompt },
-          ],
-        }),
+        body: JSON.stringify(buildOpenRouterRequest(status.model, opts)),
         signal: AbortSignal.timeout(30000),
       });
       if (!res.ok) return markFailure(`HTTP_${res.status}`);
